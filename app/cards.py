@@ -279,7 +279,9 @@ def _sharing(ip: dict, brief_rows: int) -> str:
     text = f"{others} other customers on this IP"
     if brief:
         text += f", {brief} of them with only {brief_rows} events or fewer"
-    return text
+    if ip.get("shared_brief"):
+        return text + " (the credential-stuffing pattern)"
+    return text + " (normal: phone and home networks share IPs)"
 
 
 def _ip_order(ip: dict, home: str) -> tuple:
@@ -299,6 +301,7 @@ def build_card(
 ) -> str:
     start, end = window
     countries = f.country_events
+    by_ip = {ip["ip"]: ip for ip in f.ips}
     lines = [
         f"Customer {f.user_id}.",
         f"Window: {start:%d %b %Y %H:%M} to {end:%d %b %Y %H:%M} (Malaysia time; times below are HH:MM in this "
@@ -345,7 +348,11 @@ def build_card(
             if s["km"] is not None:
                 line += f", {int(s['km'])} km away"
                 need = travel_minutes(s["km"])
-                line += f" (travel needs at least {need} min{'; TOO FAST' if gap < need else ''})"
+                if gap < need:
+                    why = explained(s, by_ip, home)
+                    line += f" (travel needs at least {need} min; " + (f"too fast, but {why})" if why else "TOO FAST)")
+                else:
+                    line += f" (travel needs at least {need} min)"
         lines.append(line)
     if len(f.stretches) > max_stretches:
         rest = f.stretches[max_stretches:]
@@ -384,24 +391,29 @@ def too_fast(s: dict) -> bool:
     return int(round(s["gap_min"])) < travel_minutes(s["km"])
 
 
+def explained(s: dict, by_ip: dict, home: str) -> str | None:
+    """Why a too-fast change of country can still be one person: a roaming Malaysian phone or a VPN switch."""
+    sides = [by_ip.get(s.get("last_ip")), by_ip.get(s.get("next_first_ip"))]
+    if any(ip is not None and is_home_mobile(ip, home) for ip in sides):
+        return "a roaming Malaysian phone can do this"
+    if any(ip is not None and is_hosting(ip) for ip in sides):
+        return "a VPN switch can do this"
+    return None
+
+
 def checks(f: UserFacts, home: str, brief_rows: int, shared_min: int = 20) -> list[str]:
     """Plain counts that a small model should not have to work out itself. Facts, not verdicts."""
     by_ip = {ip["ip"]: ip for ip in f.ips}
     moves = [s for s in f.stretches if s["next_country"] and s["km"] is not None and s["gap_min"] is not None]
 
-    def roaming(s: dict) -> bool:  # one side of the change is the customer's Malaysian phone network
-        sides = [by_ip.get(s.get("last_ip")), by_ip.get(s.get("next_first_ip"))]
-        return any(ip is not None and is_home_mobile(ip, home) for ip in sides)
-
     fast = [s for s in moves if too_fast(s)]
-    fast_roaming = [s for s in fast if roaming(s)]
+    unexplained = [s for s in fast if explained(s, by_ip, home) is None]
     hosting = [ip for ip in f.ips if is_hosting(ip)]
     tor = [ip for ip in f.ips if ip["tor"]]
     shared = [ip for ip in f.ips if ip.get("shared_brief")]  # the same rule job 1 used to choose
     out = [
-        f"- Country changes too fast for travel (road about {CAR_KMH} km/h, or plane {PLANE_KMH} km/h plus 2 hours "
-        f"at airports): {len(fast)} of "
-        f"{len(moves)}; of these, {len(fast_roaming)} involve a Malaysian mobile network (a roaming phone can do this)",
+        f"- Country changes too fast for travel: {len(fast)} of {len(moves)}; NOT explained by a roaming Malaysian "
+        f"phone or a VPN switch: {len(unexplained)}",
         f"- IPs of a hosting or VPN company: {len(hosting)}; IPs on the Tor exit list: {len(tor)}",
         f"- IPs this customer used briefly that many other customers also used briefly ({shared_min} or more, most of "
         f"that IP's users): {len(shared)}",

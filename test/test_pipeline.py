@@ -274,3 +274,17 @@ def test_llm_non_json_is_an_llm_error(monkeypatch, settings):
     monkeypatch.setattr(client._opener, "open", lambda *a, **k: Resp(b"<html>proxy error</html>"))
     with pytest.raises(LlmError):
         client.chat("s", "u", think=False, schema=None, max_tokens=5)
+
+
+def test_explained_fast_changes():
+    cards.configure(("digi",), ("datacamp",))
+    by_ip = {
+        "a": {"ip": "a", "owner": "Datacamp Limited", "country": "NL", "cloud": None},
+        "b": {"ip": "b", "owner": "Datacamp Limited", "country": "US", "cloud": None},
+        "c": {"ip": "c", "owner": "DiGi Telecommunications", "country": "MY", "cloud": None},
+        "d": {"ip": "d", "owner": "Telekom Indonesia", "country": "ID", "cloud": None},
+        "e": {"ip": "e", "owner": "TM Net", "country": "MY", "cloud": None},
+    }
+    assert "VPN" in cards.explained({"last_ip": "a", "next_first_ip": "b"}, by_ip, "MY")
+    assert "roaming" in cards.explained({"last_ip": "c", "next_first_ip": "d"}, by_ip, "MY")
+    assert cards.explained({"last_ip": "e", "next_first_ip": "d"}, by_ip, "MY") is None

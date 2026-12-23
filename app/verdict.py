@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 from app.llm_client import LlmClient, LlmError
 
-PROMPT_VERSION = "ipw-2026-12-23.2"
+PROMPT_VERSION = "ipw-2026-12-23.3"
 RISKS = ["high risk", "unsure", "low risk"]
 
 SYSTEM = """You help a bank analyst decide whether someone else may be using a customer's mobile-banking account.
@@ -22,8 +22,8 @@ customers used each IP, a country timeline, and "Checks by code". Judge only the
 
 Work through these steps:
 1. Signs of a second person:
-   a. country changes marked TOO FAST (less time than travel needs) that do NOT involve a Malaysian mobile
-      network (a roaming phone keeps its Malaysian IP abroad, so changes involving it are expected);
+   a. country changes marked TOO FAST in capitals: the check "NOT explained by a roaming Malaysian phone or a VPN
+      switch" is 1 or more (changes marked "too fast, but ..." are explained and are NOT a sign);
    b. an IP on the Tor exit list;
    c. an IP this customer used briefly that 20 or more other customers also used briefly (credential stuffing);
    d. many IPs in several far-apart countries within a short burst;
@@ -31,10 +31,10 @@ Work through these steps:
 2. Innocent explanations:
    - a trip: the gap is at least the travel time the card gives (not marked TOO FAST);
    - a stay abroad on that country's phone, home or hotel networks;
-   - a roaming phone (see 1a);
+   - a roaming phone or a VPN switch (see 1a);
    - a VPN: hosting or VPN company IPs with no other sign.
-   Normal, not a sign: being abroad; no other customers on an IP (a home line or a private phone IP); many
-   other customers on a Malaysian mobile IP (phone networks share IPs); many IPs from phone networks.
+   Normal, not a sign: being abroad; no other customers on an IP; other customers on an IP marked "normal";
+   many IPs from phone networks.
 3. Decide:
    - "high risk": a sign from step 1 that no innocent explanation fits;
    - "low risk": no sign from step 1;
