@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.env
+# Data never goes to Git: logs, results, the IP database, the mock data.
+input/*
+!input/.gitkeep
+output/
+reference/*
+!reference/.gitkeep
+mock/
+*.parquet
+*.csv
+*.csv.gz
+*.log

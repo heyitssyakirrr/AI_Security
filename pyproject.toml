@@ -1,0 +1,28 @@
+[project]
+name = "ip-watch"
+version = "0.1.0"
+description = "Finds MyPB accounts whose IP pattern suggests someone else is using them, and explains each one with a local LLM."
+requires-python = ">=3.11"
+dependencies = ["duckdb>=1.1"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+mock = [
+    "numpy>=1.26",
+    "pyarrow>=27.0.0",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["test"]
+pythonpath = ["."]
+
+[tool.ruff.lint.per-file-ignores]
+"app/reports/*" = ["E501"]  # CSS and HTML lines inside strings
+"tools/*" = ["E501"]
