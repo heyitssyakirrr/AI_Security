@@ -76,10 +76,7 @@ td.ai .warn { display: block; color: #8a6100; font-size: 12px; }
 .risk { display: inline-block; min-width: 78px; text-align: center; color: #fff; font-size: 11.5px; font-weight: 700;
   border-radius: 999px; padding: 2px 8px; }
 a.uid { font-weight: 700; color: #0b57d0; text-decoration: none; font-family: Consolas, "Courier New", monospace; }
-.health { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 24px; font-size: 13.5px; }
-.health .k { display: block; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px;
-  color: #6b7280; }
-@media (max-width: 980px) { .cards, .sum, .health { grid-template-columns: 1fr; } .segs { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 980px) { .cards, .sum { grid-template-columns: 1fr; } .segs { grid-template-columns: 1fr 1fr; } }
 """
 )
 
@@ -104,7 +101,6 @@ def render_daily_report(
     rows: list[dict],
     in_progress: bool,
     ip_db: dict,
-    health: dict,
 ) -> str:
     """`rows`: one per chosen user: user_id, risk (or 'not finished'), summary, evidence, reasons, countries, owners,
     status, check_note, report (relative link)."""
@@ -233,21 +229,6 @@ def render_daily_report(
             f"<div class='note'><b>Not finished:</b> {n(by_risk['not finished'])} chosen users were not "
             "analysed (cutoff or stopped). Run job 2 again to finish them.</div>"
         )
-    health_rows = [
-        ("Rows read", n(job1["rows"])),
-        ("Users in the window", n(job1["users"])),
-        ("Distinct IPs", n(job1["distinct_ips"])),
-        ("IPs not found in the IP database", f"{n(job1['ips_not_found'])} ({job1['ip_not_found_share'] * 100:.1f}%)"),
-        (
-            "IP database",
-            f"DB-IP {ip_db.get('dbip_month', '?')}, downloaded {str(ip_db.get('downloaded_at', '?'))[:10]}",
-        ),
-        ("AI calls", n(health.get("calls", 0))),
-        ("Average seconds per user", f"{health.get('avg_seconds', 0):.1f}"),
-        ("Answers retried", n(health.get("retries", 0))),
-        ("Second looks with thinking", n(health.get("thinking", 0))),
-    ]
-    health_html = "".join(f"<div><span class='k'>{k}</span>{e(v)}</div>" for k, v in health_rows)
     badge = " <span class='badge'>In progress</span>" if in_progress else ""
     return f"""<!doctype html>
 <html>
@@ -264,16 +245,13 @@ def render_daily_report(
 <header>
   <h1>{TITLE} &middot; Daily report{badge}</h1>
   <div class="meta"><span>Window <b>{start:%d %b %Y %H:%M} to {end:%d %b %Y %H:%M}</b></span>
-    <span>Generated <b>{generated:%d %b %Y, %H:%M}</b></span></div>
+    <span>Generated <b>{generated:%d %b %Y, %H:%M}</b></span>
+    <span>IP data: <a href="https://db-ip.com">DB-IP</a> {e(ip_db.get("dbip_month", ""))}</span></div>
 </header>
 {"".join(notes)}
 {radios}
 {summary}
 <section class="cards">{card1}{card2}{card3}</section>
 {listing}
-<h2>Run health</h2><div class="panel health">{health_html}</div>
-<footer>"High risk" means the IP pattern does not fit one real customer; it does not confirm a takeover (the log has
-no login result). All verdicts are written by a local AI and checked by code for numbers; review before acting.
-&middot; Window {e(window_name)} &middot; IP data: DB-IP Lite, <a href="https://db-ip.com">db-ip.com</a>, CC BY 4.0.</footer>
 </body>
 </html>"""

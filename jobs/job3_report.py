@@ -125,14 +125,16 @@ def main() -> None:
 
         not_done = sum(r["risk"] == "not finished" for r in rows)
         in_progress = args.progress and not_done > 0
-        page = render_daily_report(
-            window, folder.name, summary1, rows, in_progress, summary1.get("ip_database", {}), health
-        )
+        page = render_daily_report(window, folder.name, summary1, rows, in_progress, summary1.get("ip_database", {}))
         name = "daily_report_in_progress.html" if in_progress else "daily_report.html"
         runs.write_text(job3 / name, page)
         if not in_progress:
             (job3 / "daily_report_in_progress.html").unlink(missing_ok=True)
         counts = {k: sum(r["risk"] == k for r in rows) for k in rank}
+        runs.write_json(
+            job3 / "job3_summary.json",
+            {"report": name, "chosen_users": len(rows), **counts, "ai": health, "finished_at": datetime.now()},
+        )
         log.info(
             "Report %s: %d chosen users; high risk %d, unsure %d, low risk %d, not finished %d",
             name,

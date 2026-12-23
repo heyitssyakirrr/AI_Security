@@ -232,10 +232,6 @@ def render_user_report(
     start, end = window
     generated = datetime.now()
     checks = "".join(f"<li>{e(line.removeprefix('- '))}</li>" for line in cards.checks(f, home, brief_rows, shared_min))
-    took = (
-        f"{v.get('calls', 0)} AI calls, {v.get('seconds', 0):.1f} s, {v.get('prompt_tokens', 0)} prompt and "
-        f"{v.get('completion_tokens', 0)} answer tokens, {v.get('retries', 0)} retries"
-    )
     return f"""<!doctype html>
 <html>
 <head>
@@ -249,7 +245,8 @@ def render_user_report(
   <h1>{TITLE} &middot; Customer review</h1>
   <div class="meta"><span>User ID: <b>{e(f.user_id)}</b></span>
     <span>Window: <b>{start:%d %b %Y %H:%M} to {end:%d %b %Y %H:%M}</b></span>
-    <span>Generated: <b>{generated:%d %b %Y, %H:%M}</b></span></div>
+    <span>Generated: <b>{generated:%d %b %Y, %H:%M}</b></span>
+    <span>IP data: <a href="https://db-ip.com">DB-IP</a> {e(ip_db.get("dbip_month", ""))}</span></div>
 </header>
 {_verdict(v, f)}
 {_summary(v)}
@@ -259,9 +256,5 @@ def render_user_report(
 {_ip_table(f, home)}
 {_stretch_table(f)}
 <details><summary>Show the facts the AI read (card)</summary><pre class="card">{e(card)}</pre></details>
-<footer>"High risk" means this IP pattern does not fit one real customer; it does not confirm that the account was
-taken over. The log has no login result. &middot; Model {e(model)}, prompt {e(prompt_version)}; {e(took)}.
-&middot; Window {e(window_name)}. &middot; IP data: DB-IP Lite ({e(ip_db.get("dbip_month", ""))}),
-<a href="https://db-ip.com">db-ip.com</a>, CC BY 4.0; AWS and Google Cloud published ranges; Tor Project exit list.</footer>
 </body>
 </html>"""
