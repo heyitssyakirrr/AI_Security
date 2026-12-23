@@ -1,0 +1,9 @@
+# pip install -r requirements.txt
+# Jobs
+duckdb>=2.0
+# Tests and lint
+pytest>=8
+ruff>=0.6
+# Mock data (tools/make_mock_data.py)
+numpy>=1.26
+pyarrow>=27

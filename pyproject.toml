@@ -3,7 +3,7 @@ name = "ip-watch"
 version = "0.1.0"
 description = "Finds MyPB accounts whose IP pattern suggests someone else is using them, and explains each one with a local LLM."
 requires-python = ">=3.11"
-dependencies = ["duckdb>=1.1"]
+dependencies = ["duckdb>=2.0"]
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]
