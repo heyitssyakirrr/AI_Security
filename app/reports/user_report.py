@@ -43,10 +43,6 @@ CSS = (
 .ticks span { position: absolute; transform: translateX(-50%); }
 .facts { font-size: 13.5px; margin: 0; padding-left: 18px; }
 .facts li { margin: 3px 0; }
-details { margin-top: 12px; }
-summary { cursor: pointer; color: #0b57d0; font-size: 13.5px; }
-pre.card { white-space: pre-wrap; background: #fff; border: 1px solid #e3e5e9; border-radius: 8px; padding: 12px 14px;
-  font-size: 12.5px; color: #3d4148; }
 @media (max-width: 860px) { .tiles { grid-template-columns: 1fr 1fr; } .summary { grid-template-columns: 1fr; }
   .verdict .found { grid-template-columns: 1fr; } }
 """
@@ -255,6 +251,5 @@ def render_user_report(
 <h2>Checks by code</h2><div class="panel"><ul class="facts">{checks}</ul></div>
 {_ip_table(f, home)}
 {_stretch_table(f)}
-<details><summary>Show the facts the AI read (card)</summary><pre class="card">{e(card)}</pre></details>
 </body>
 </html>"""
