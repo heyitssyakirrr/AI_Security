@@ -258,6 +258,16 @@ def test_user_file_is_safe():
     assert runs.user_file("ABC/../x:1").startswith("u_") and "/" not in runs.user_file("a/b")
 
 
+def test_failed_verdict_is_retried_on_resume(tmp_path):
+    from app import runs
+
+    runs.write_json(tmp_path / "U1.json", {"card_sha": runs.card_sha("card"), "status": "ai_failed"})
+    runs.write_json(tmp_path / "U2.json", {"card_sha": runs.card_sha("card"), "status": "ok"})
+    assert runs.verdict_for(tmp_path, "U1", "card", retry_failed=True) is None
+    assert runs.verdict_for(tmp_path, "U1", "card")["status"] == "ai_failed"  # reports still show it
+    assert runs.verdict_for(tmp_path, "U2", "card", retry_failed=True)["status"] == "ok"
+
+
 def test_llm_non_json_is_an_llm_error(monkeypatch, settings):
     import io
 

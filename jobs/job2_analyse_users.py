@@ -62,7 +62,11 @@ def main() -> None:
         done_ids = (
             set()
             if args.redo
-            else {c["user_id"] for c in queue if runs.verdict_for(users_dir, c["user_id"], c["card"])}
+            else {
+                c["user_id"]
+                for c in queue
+                if runs.verdict_for(users_dir, c["user_id"], c["card"], retry_failed=True)
+            }
         )
         todo = [c for c in queue if c["user_id"] not in done_ids]
         log.info(

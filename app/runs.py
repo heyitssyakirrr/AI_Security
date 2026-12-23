@@ -27,8 +27,12 @@ def card_sha(card: str) -> str:
     return hashlib.sha256(card.encode("utf-8")).hexdigest()[:16]
 
 
-def verdict_for(users_dir: Path, user_id: str, card: str) -> dict | None:
-    """The saved verdict of a user, only if it was made for this exact card (job 1 may have been re-run)."""
+def verdict_for(users_dir: Path, user_id: str, card: str, *, retry_failed: bool = False) -> dict | None:
+    """The saved verdict of a user, only if it was made for this exact card (job 1 may have been re-run).
+
+    With retry_failed, a verdict the AI never produced (status ai_failed) counts as missing, so job 2
+    asks again on a re-run. Reports leave it off and still show those users as "not assessed".
+    """
     path = users_dir / f"{user_file(user_id)}.json"
     if not path.exists():
         return None
@@ -36,7 +40,11 @@ def verdict_for(users_dir: Path, user_id: str, card: str) -> dict | None:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return data if data.get("card_sha") == card_sha(card) else None
+    if data.get("card_sha") != card_sha(card):
+        return None
+    if retry_failed and data.get("status") == "ai_failed":
+        return None
+    return data
 
 
 def window_name(start: datetime) -> str:
