@@ -63,7 +63,7 @@ ip_watch/
    cd C:\
    git clone https://github.com/heyitssyakirrr/AI_Security.git
    cd C:\AI_Security
-   git checkout feature/ip-watch-v1     (until the pull request is merged into main)
+   git checkout feature/ip-watch-v1     # until the pull request is merged into main
    uv sync --group dev --group mock
    ```
 3. Settings: copy the example and check the LLM lines match Lemonade (address, model name).
