@@ -61,8 +61,9 @@ ip_watch/
 2. Clone and install (uv also installs Python 3.11+ if needed):
    ```powershell
    cd C:\
-   git clone https://github.com/<your-account>/ip_watch.git
-   cd C:\ip_watch
+   git clone https://github.com/heyitssyakirrr/AI_Security.git
+   cd C:\AI_Security
+   git checkout feature/ip-watch-v1     (until the pull request is merged into main)
    uv sync --group dev --group mock
    ```
 3. Settings: copy the example and check the LLM lines match Lemonade (address, model name).
