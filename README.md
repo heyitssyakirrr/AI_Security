@@ -15,7 +15,7 @@ the AI reads those facts, decides high or low risk and names the likely pattern;
 | Covers | Does not cover |
 |---|---|
 | Accounts used from any IP outside Malaysia, at any time in the window | Someone else using the account from Malaysian networks (their IP looks like the customer's) |
-| Accounts used through Tor or a published cloud range (AWS, Google Cloud) | Telling a VPN user or a roaming traveller apart from someone else with certainty: the AI gives its assessment, the analyst verifies |
+| Accounts used through Tor or a published cloud range (AWS, Google Cloud) | Someone else using the account through a commercial VPN with no warning sign: it looks the same as the customer switching a VPN on and off, so it is reported as low risk. A roaming traveller cannot be told apart from two people either: too-fast changes with a Malaysian mobile network go to review |
 | Accounts on an IP that many accounts used only briefly (the credential-stuffing trace), fast or slow within the window | Attacks spread over several nights, or over many IPs with 1 or 2 accounts each |
 | | Whether a login succeeded, the device, or what was done in the account (not in the log) |
 | | History: each window is judged on its own, so regular travellers are selected every day |
@@ -35,7 +35,7 @@ the AI reads those facts, decides high or low risk and names the likely pattern;
    │  write one facts-only card per account (~250 tokens), riskiest first
    │
  JOB 2  AI ANALYSIS (LLM, hours; stop and resume safe)
-   │  4 at a time: risk (high / low), pattern, summary, 2-3 evidence facts, reason
+   │  4 at a time: travel check, 2-3 evidence facts, reason, pattern, risk (high / low), summary
    │  code checks every answer (fields, labels, pattern agrees with risk, every number in the card); one retry
    │  writes a user report per account
    │
@@ -51,14 +51,30 @@ ID, no city or distance, and no guess such as "probably a VPN".
 
 | Field | Values |
 |---|---|
-| `risk` | `high risk` or `low risk` |
-| `pattern` | `travel`, `roaming`, `VPN or proxy` or `possible unauthorised access` (the AI's assessment) |
-| `summary` | one sentence |
-| `evidence` | 2 or 3 facts copied from the card |
+| `travel_check` | for the change of country hardest to explain by travel: the network on each side and the typical travel time between the two countries. The travel time is the AI's general knowledge, not a fact from the log. |
+| `travel_fit` | `fits`, `roaming possible`, `VPN or server`, `does not fit` or `one country` |
+| `evidence` | 2 or 3 facts from the card |
 | `reason` | one sentence |
+| `pattern` | `travel`, `VPN or proxy`, `roaming or another person` or `possible unauthorised access` |
+| `risk` | `high risk` or `low risk` |
+| `summary` | one sentence |
 
-`travel` and `roaming` must come with low risk, `possible unauthorised access` with high risk; `VPN or proxy` can be
-either. An account the AI could not assess is shown as "not yet assessed" and retried on the next run of job 2.
+**The bank's review rules** (chosen, not guessed by the AI):
+
+| Situation | Pattern | Risk |
+|---|---|---|
+| Travel fits the times, or one country only, no warning sign | `travel` | low |
+| VPN or hosting addresses, no warning sign | `VPN or proxy` | low |
+| Too fast to travel, one side a Malaysian mobile network (one roaming phone or two people: cannot be told apart) | `roaming or another person` | high |
+| A warning sign (Tor, cloud server, address shared by many quick logins), or too fast to travel otherwise | `possible unauthorised access` | high |
+
+**Code checks** (one retry with the problems named): fields and values valid; pattern and risk agree; a too-fast
+travel check is never low risk, needs two countries, and must not quote a gap longer than its own travel time;
+"one country" matches the card; a warning sign means `possible unauthorised access`;
+numbers in `summary` and `evidence` are on the card, and in `travel_check` and `reason` they are on the card or a
+travel time ("about 17 hours by air"); no words such as "hacker". If the AI still breaks one of the review rules
+after the retry, code sets the risk to high and notes it. An account the AI could not assess is shown as "not yet
+assessed" and retried on the next run of job 2.
 
 ## Folders
 

@@ -6,12 +6,55 @@ import html
 
 TITLE = "IP Watch"
 
-# risk: (colour, tint, plain name, review pill)
+# risk: (colour, tint, plain name, action)
 RISK = {
-    "high risk": ("#b3261e", "#fdf1ef", "HIGH RISK", "Review"),
-    "low risk": ("#1c7a4d", "#eef7f1", "LOW RISK", "No action needed"),
-    "not assessed": ("#3f6fb5", "#e9f0fa", "NOT YET ASSESSED", "Run job 2 again"),
+    "high risk": ("#b3261e", "#fdf1ef", "HIGH RISK", "Review required"),
+    "low risk": ("#1c7a4d", "#eef7f1", "LOW RISK", "No action required"),
+    "not assessed": ("#3f6fb5", "#e9f0fa", "NOT YET ASSESSED", "To be assessed in the next run"),
 }
+
+# Plain words for the reports. The saved answers keep the AI's short values; only what is shown changes here.
+PATTERN_LABEL = {
+    "travel": "Travel",
+    "VPN or proxy": "VPN use",
+    "roaming or another person": "Roaming or another person",
+    "possible unauthorised access": "Possible unauthorised access",
+}
+# travel_fit: (shown text, colour class)
+FIT_LABEL = {
+    "fits": ("Possible", "ok"),
+    "roaming possible": ("Not possible unless roaming", "warn"),
+    "VPN or server": ("Not applicable: server address", "neutral"),
+    "does not fit": ("Not possible", "bad"),
+    "one country": ("Not applicable: one country", "neutral"),
+}
+REASON_LABEL = {  # why job 1 selected the account
+    "cloud_or_tor": "Cloud server or anonymity network",
+    "shared_brief_ip": "Shared address with many short logins",
+    "foreign_ip": "Address outside {home}",
+}
+# The same, as short tags (the colours match the address tags in the user report).
+REASON_TAG = {
+    "cloud_or_tor": ("Cloud server or Tor", "red"),
+    "shared_brief_ip": ("Shared short logins", "red"),
+    "foreign_ip": ("Outside {home}", "amber"),
+}
+
+
+def pattern_label(pattern: str) -> str:
+    return PATTERN_LABEL.get(pattern, pattern)
+
+
+def check_note_text(note: str) -> str:
+    """An automatic-check note in words an analyst can act on."""
+    if note.startswith("set to high risk by rule:"):
+        return "Set to high risk by the review rule (" + note.split(":", 1)[1].strip() + ")."
+    if note.startswith("these numbers or times are not in the facts:"):
+        found = note.split(":", 1)[1].strip()
+        return f"The AI wrote figures that are not in the log ({found}). Verify its answer against the activity below."
+    return "The AI's answer did not pass an automatic check: " + note + "."
+
+
 AMBER, GREY, INK, DETAILS = "#c9a227", "#6b7280", "#1c1f26", "#6d4c9f"
 COUNTRY_COLOURS = ["#3d4148", "#0b57d0", "#b3261e", "#c9a227", "#1c7a4d", "#6d4c9f", "#8a6100", "#0f766e"]
 
@@ -50,18 +93,28 @@ header .meta b { color: #1c1f26; }
 .tile .sub { font-size: 12.5px; color: #4b5059; margin-top: 4px; }
 .tbl { border: 1px solid #e3e5e9; border-radius: 8px; overflow-x: auto; background: #fff; }
 table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
-th { text-align: right; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--h, #3d4148);
-  background: var(--ht, #f7f7f5); padding: 8px 12px; border-bottom: 2px solid var(--hb, #e3e5e9); }
+th { position: sticky; top: 0; z-index: 1; text-align: right; font-size: 12px; font-weight: 700; color: #1c1f26;
+  background: #f7f7f5; padding: 8px 12px; border-bottom: 2px solid #e3e5e9; }
 td { text-align: right; padding: 7px 12px; border-bottom: 1px solid #eeeeeb; color: #1c1f26; white-space: nowrap; }
 th.l, td.l { text-align: left; }
-td.wrap { white-space: normal; }
 tr:last-child td { border-bottom: 0; }
-tr.hit td { background: #fff4d6; font-weight: 600; }
-tr.hit td:first-child { box-shadow: inset 4px 0 0 #c9a227; }
 .tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .3px; padding: 1px 8px; border-radius: 4px;
   margin: 1px 4px 1px 0; }
-.tag.flag { color: #fff; background: #b3261e; }
-.tag.reason { color: #3d4148; background: #ecebe8; }
+.tag.red { color: #fff; background: #b3261e; }
+.tag.amber { color: #5c4300; background: #f6e3a1; }
 .mono { font-family: Consolas, "Courier New", monospace; font-size: 13px; }
-footer { margin-top: 36px; padding-top: 12px; border-top: 1px solid #e3e5e9; font-size: 12.5px; color: #6b7280; }
+footer { margin-top: 30px; padding-top: 10px; border-top: 1px solid #e3e5e9; font-size: 13px; color: #3d4148; }
+h2 { margin: 28px 0 10px; font-size: 18px; }
+.part { display: flex; align-items: center; gap: 12px; margin: 26px 0 10px; font-size: 13px; font-weight: 800;
+  letter-spacing: .8px; text-transform: uppercase; color: #1c1f26; }
+.part::after { content: ""; flex: 1; height: 2px; background: #e3e5e9; }
+.tiles .tile { padding: 10px 16px; }
+.tile .num { font-size: 24px; }
+.tile .lbl { font-size: 13.5px; font-weight: 700; color: #1c1f26; text-transform: none; letter-spacing: 0; }
+.tile .sub { font-size: 13.5px; color: #3d4148; margin-top: 0; }
+.tbl.scroll { max-height: 380px; overflow-y: auto; }
+td.wrap { white-space: normal; }
+tr.hit td { background: #fff8e6; }
+tr.hit td:first-child { box-shadow: inset 4px 0 0 #c9a227; }
+tr.more td { text-align: center; font-weight: 600; background: #fafaf8; }
 """

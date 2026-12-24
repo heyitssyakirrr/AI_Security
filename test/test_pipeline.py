@@ -143,6 +143,8 @@ CARD = "Malaysia 20:45 to 21:16, 261 events on 1 IP\n- Singapore 21:28 to 21:40,
 
 def good(**over) -> dict:
     a = {
+        "travel_check": "Malaysia to Singapore is about 1 hour by air; 12 min is too short for operator networks.",
+        "travel_fit": "does not fit",
         "evidence": ["Singapore 12 min after Malaysia", "261 events in Malaysia"],
         "reason": "Two countries 12 min apart.",
         "pattern": "possible unauthorised access",
@@ -164,11 +166,83 @@ def test_checks_pass_and_fail():
     assert verdict.problems(verdict.normalise(good(pattern="burglary")), CARD)
 
 
+def test_travel_check_numbers_may_reach_the_reason_only():
+    check = "Malaysia to the United States is about 17 hours by air; 12 min does not fit."
+    assert verdict.problems(verdict.normalise(good(travel_check=check, reason="17 hours, not 12 min.")), CARD) == []
+    issues = verdict.problems(verdict.normalise(good(travel_check=check, summary="A 17 hour flight.")), CARD)
+    assert issues and "17" in issues[0]  # the summary holds facts from the log only
+    assert verdict.problems(verdict.normalise(good(travel_check="")), CARD) == ["travel_check is empty"]
+
+
+def test_too_fast_to_travel_is_never_low_risk():
+    issues = verdict.problems(verdict.normalise(good(pattern="travel", risk="low risk")), CARD)
+    assert issues and "too fast to travel" in issues[0]  # its own check said the trip is impossible
+    roaming = good(travel_fit="roaming possible", pattern="roaming or another person", risk="high risk")
+    assert verdict.problems(verdict.normalise(roaming), CARD) == []  # roaming cannot be confirmed: reviewed
+    assert verdict.problems(verdict.normalise({**roaming, "risk": "low risk"}), CARD)
+    assert verdict.problems(verdict.normalise(good(travel_fit="fits", pattern="travel", risk="low risk")), CARD) == []
+    assert verdict.problems(verdict.normalise(good(travel_fit="Does Not Fit")), CARD) == []  # case is fixed
+    assert verdict.problems(verdict.normalise(good(travel_fit="maybe")), CARD)
+    # "one country" must match the card's country count.
+    two = "Events: 291 from 2 IPs in 2 countries: Malaysia 261, Singapore 30.\n" + CARD
+    one = "Events: 291 from 2 IPs in 1 country: Malaysia 291.\n" + CARD
+    single = good(travel_fit="one country", pattern="travel", risk="low risk")
+    issues = verdict.problems(verdict.normalise(single), two)
+    assert issues == ["the facts show 2 countries, so travel_fit cannot be 'one country'"]
+    assert verdict.problems(verdict.normalise(single), one) == []
+
+
+def test_a_too_fast_check_must_agree_with_its_own_numbers():
+    card = "Events: 603 from 2 IPs in 2 countries\n- Singapore 07:25 to 09:49 (397 min after the previous country)"
+    roam = good(travel_fit="roaming possible", pattern="roaming or another person", risk="high risk")
+    slow = "Malaysia to Singapore took 397 minutes, too fast for travel (about 1 hour by air)."
+    issues = verdict.problems(verdict.normalise({**roam, "travel_check": slow}), card)
+    assert any("gap of 397 min and a travel time of about 60 min" in x for x in issues)
+    fast = "Malaysia to Singapore took 397 minutes; a flight to there takes about 8-9 hours."  # its numbers agree
+    assert not any(
+        "the gap is longer" in x for x in verdict.problems(verdict.normalise({**roam, "travel_check": fast}), card)
+    )
+    one = "Events: 40 from 2 IPs in 1 country: Indonesia 40.\n" + CARD
+    issues = verdict.problems(verdict.normalise(roam), one)
+    assert "the facts show one country only, so travel_fit is 'one country'" in issues
+
+
+def test_a_warning_sign_means_high_risk():
+    vpn = good(travel_fit="VPN or server", pattern="VPN or proxy", risk="low risk")
+    flags = "\nFlags: Tor exit IPs: 0; published cloud IPs: {}; IPs used briefly by many accounts: 0"
+    assert verdict.problems(verdict.normalise(vpn), CARD + flags.format(0)) == []
+    issues = verdict.problems(verdict.normalise(vpn), CARD + flags.format(1))
+    assert len(issues) == 1 and "a cloud IP, a warning sign" in issues[0] and "risk is high" in issues[0]
+    # High risk is not enough: with a warning sign the pattern is not "roaming or another person" either.
+    roaming = good(travel_fit="roaming possible", pattern="roaming or another person", risk="high risk")
+    assert verdict.problems(verdict.normalise(roaming), CARD + flags.format(1))
+
+
+def test_review_rules_hold_even_if_the_ai_disagrees_twice():
+    flags = "\nFlags: Tor exit IPs: 1; published cloud IPs: 0; IPs used briefly by many accounts: 0"
+    vpn = json.dumps(good(travel_fit="VPN or server", pattern="VPN or proxy", risk="low risk"))
+    v = verdict.analyse(FakeClient([vpn, vpn]), CARD + flags, max_tokens=300)
+    assert (v.risk, v.pattern, v.status) == ("high risk", "possible unauthorised access", "checks_failed")
+    assert "set to high risk by rule: the facts show a Tor IP" in v.check_note
+    roam = json.dumps(good(travel_fit="roaming possible", pattern="travel", risk="low risk"))
+    v = verdict.analyse(FakeClient([roam, roam]), CARD, max_tokens=300)
+    assert (v.risk, v.pattern) == ("high risk", "roaming or another person")
+
+
+def test_travel_check_numbers_are_checked_too():
+    ok = "Malaysia to Singapore takes about 1-1.5 hours by air, or 30 minutes by road; 12 min is too fast."
+    assert verdict.problems(verdict.normalise(good(travel_check=ok, reason="About 1.5 hours, not 12 min.")), CARD) == []
+    made_up = "Singapore came 5 min after Malaysia, too fast."  # the card says 12 min
+    issues = verdict.problems(verdict.normalise(good(travel_check=made_up, reason="Only 5 min apart.")), CARD)
+    assert issues and "5" in issues[0]
+
+
 def test_pattern_and_risk_must_agree():
-    assert verdict.problems(verdict.normalise(good(pattern="travel")), CARD)  # travel needs low risk
+    assert verdict.problems(verdict.normalise(good(pattern="travel", travel_fit="fits")), CARD)  # needs low risk
     assert verdict.problems(verdict.normalise(good(risk="low risk")), CARD)  # unauthorised access needs high
-    assert verdict.problems(verdict.normalise(good(pattern="VPN or proxy", risk="low risk")), CARD) == []
-    assert verdict.problems(verdict.normalise(good(pattern="vpn or proxy")), CARD) == []  # case is fixed
+    vpn = good(travel_fit="VPN or server", pattern="vpn or proxy", risk="low risk")  # case is fixed
+    assert verdict.problems(verdict.normalise(vpn), CARD) == []
+    assert verdict.problems(verdict.normalise({**vpn, "risk": "high risk"}), CARD)  # VPN alone is low risk
 
 
 def test_no_hacker_words():
@@ -222,6 +296,8 @@ def test_jobs_end_to_end(settings, monkeypatch):
         answer = good(
             risk="high risk" if flagged else "low risk",
             pattern="possible unauthorised access" if flagged else "travel",
+            travel_fit="one country" if " in 1 countr" in user else "does not fit" if flagged else "fits",
+            travel_check="The flight between the two countries takes about 3 hours.",
             evidence=["Fact one.", "Fact two."],
             reason="Why.",
             summary="What happened.",
@@ -235,16 +311,23 @@ def test_jobs_end_to_end(settings, monkeypatch):
     out = next(settings.output_root.glob("window=*"))
     results = (out / "job3" / "results.csv").read_text(encoding="utf-8-sig")
     assert "U_CLOUD,high risk,possible unauthorised access" in results and "U_TRAVEL,low risk,travel" in results
+    assert "checks_failed" not in results  # every fake answer passed the checks first time
     assert "U_VICTIM00,high risk" in (out / "job3" / "high_risk_accounts.csv").read_text(encoding="utf-8-sig")
     daily = (out / "job3" / "daily_report.html").read_text(encoding="utf-8")
-    assert "IPs used briefly by many accounts (1)" in daily and "188.166.66.66" in daily and "Partial" not in daily
+    assert (
+        "Shared addresses with many short logins (1)" in daily and "188.166.66.66" in daily and "Partial" not in daily
+    )
     page = (out / "job2" / "users" / "U_CLOUD.html").read_text(encoding="utf-8")
-    assert "HIGH RISK" in page and "Flags found" in page and "AI assessment" in page
+    assert "HIGH RISK" in page and "Internet addresses" in page and "AI assessment" in page
     assert (out / "job2" / "job2_summary.json").exists()  # the whole queue is done
     # Re-running job 2 skips accounts already done.
     monkeypatch.setattr("app.llm_client.LlmClient.chat", lambda *a, **k: pytest.fail("called again"))
     monkeypatch.setattr(sys, "argv", ["job"])
     job2_analyse_users.main()
+    # Job 3 reports saved answers even after a prompt change (job 2 decides what to ask again).
+    monkeypatch.setattr("app.verdict.PROMPT_VERSION", "a-newer-prompt")
+    job3_report.main()
+    assert "U_CLOUD,high risk" in (out / "job3" / "results.csv").read_text(encoding="utf-8-sig")
     # Logs never contain account IDs.
     assert not any("U_CLOUD" in p.read_text(encoding="utf-8") for p in out.glob("logs/*.log"))
 
@@ -321,6 +404,22 @@ def test_failed_verdict_is_retried_on_resume(tmp_path):
     assert runs.verdict_for(tmp_path, "U1", "card", retry_failed=True) is None
     assert runs.verdict_for(tmp_path, "U1", "card")["status"] == "ai_failed"  # reports still show it
     assert runs.verdict_for(tmp_path, "U2", "card", retry_failed=True)["status"] == "ok"
+
+
+def test_a_new_prompt_means_asking_again(tmp_path):
+    from app import runs
+
+    runs.write_json(tmp_path / "U1.json", {"card_sha": runs.card_sha("card"), "status": "ok", "prompt_version": "v1"})
+    assert runs.verdict_for(tmp_path, "U1", "card", prompt_version="v1")["status"] == "ok"
+    assert runs.verdict_for(tmp_path, "U1", "card", prompt_version="v2") is None
+
+
+def test_a_new_model_means_asking_again(tmp_path):
+    from app import runs
+
+    runs.write_json(tmp_path / "U1.json", {"card_sha": runs.card_sha("card"), "status": "ok", "model": "small"})
+    assert runs.verdict_for(tmp_path, "U1", "card", model="small")["status"] == "ok"
+    assert runs.verdict_for(tmp_path, "U1", "card", model="big") is None
 
 
 def test_llm_non_json_is_an_llm_error(monkeypatch, settings):

@@ -15,7 +15,7 @@ import csv
 import json
 from datetime import datetime
 
-from app import cards, facts, runs
+from app import cards, facts, runs, verdict
 from app.config import load_settings
 from app.reports.daily_report import render_daily_report
 
@@ -26,6 +26,8 @@ COLUMNS = [
     "summary",
     "evidence",
     "reason",
+    "travel_fit",
+    "travel_check",
     "selected_because",
     "events",
     "ips",
@@ -62,8 +64,13 @@ def main() -> None:
             card_of[item["user_id"]] = item["card"]
         rows, results = [], []
         ai = {"calls": 0, "seconds": 0.0, "retries": 0, "done": 0}
+        older = 0  # answers from another prompt version or model than the current settings
         for user_id, f in users.items():
+            # Report what job 2 saved for this card. Job 2 decides what to ask again after a prompt or model change;
+            # job 3 only counts answers from another prompt or model, so a mixed report is visible in the log.
             v = runs.verdict_for(job2 / "users", user_id, card_of.get(user_id, ""))
+            if v and (v.get("prompt_version"), v.get("model")) != (verdict.PROMPT_VERSION, s.llm_model):
+                older += 1
             assessed = bool(v) and v.get("status") != "ai_failed"
             name = runs.user_file(user_id)
             unusual = [
@@ -98,6 +105,8 @@ def main() -> None:
                     "summary": row["summary"],
                     "evidence": " | ".join(v["evidence"]) if assessed else "",
                     "reason": v["reason"] if assessed else "",
+                    "travel_fit": v.get("travel_fit", "") if assessed else "",
+                    "travel_check": v.get("travel_check", "") if assessed else "",
                     "selected_because": ";".join(f.reasons),
                     "events": f.events,
                     "ips": f.ip_count,
@@ -176,6 +185,13 @@ def main() -> None:
         )
         if not_done and not args.progress:
             log.warning("%d accounts are not assessed: run job 2 again, then job 3 (report labelled Partial)", not_done)
+        if older:
+            log.warning(
+                "%d answers come from another prompt version or model than %s / %s: run job 2 again to update them",
+                older,
+                verdict.PROMPT_VERSION,
+                s.llm_model,
+            )
 
 
 def write_csv(path, rows: list[dict]) -> None:

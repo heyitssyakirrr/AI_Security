@@ -1,6 +1,7 @@
-"""The daily report: one HTML page for the whole window. No internet or script needed.
+"""The daily report: one HTML page for the whole period. No internet or script needed.
 
-The list filters (All / High risk / Low risk / Not yet assessed) are radio buttons styled with CSS only.
+Same look as the user report. The filters (All / High risk / Low risk / Not yet assessed) are radio buttons styled
+with CSS only: the overview tiles and the chips above the accounts table both switch them.
 """
 
 from __future__ import annotations
@@ -11,90 +12,67 @@ from datetime import datetime
 from app.cards import hhmm
 from app.countries import country_name
 from app.facts import REASONS
-from app.reports.style import BASE_CSS, RISK, TITLE, e, n
+from app.reports.style import BASE_CSS, REASON_LABEL, REASON_TAG, RISK, TITLE, e, n, pattern_label
 
 ORDER = ["high risk", "low risk", "not assessed"]
 KEYS = {"high risk": "high", "low risk": "low", "not assessed": "waiting"}
 LABELS = {"high risk": "High risk", "low risk": "Low risk", "not assessed": "Not yet assessed"}
-REASON_SHORT = {
-    "cloud_or_tor": "Tor or cloud IP",
-    "shared_brief_ip": "IP used briefly by many",
-    "foreign_ip": "IP outside {home}",
-}
+MAX_LINKS = 40  # accounts listed per shared address before "and N more"
 
 CSS = (
     BASE_CSS
     + """
-.card { background: #fff; border: 1px solid #e3e5e9; border-radius: 10px; }
 .pick { position: absolute; opacity: 0; pointer-events: none; }
-.sum { display: grid; grid-template-columns: 220px 1fr; overflow: hidden; margin-top: 16px; }
-.total { background: #2f3338; padding: 16px 20px; display: flex; flex-direction: column; justify-content: center; }
-label.total, label.seg { cursor: pointer; }
-.total .tl { color: #c9ccd1; } .total .tn { color: #fff; font-size: 36px; } .total .ts { color: #c9ccd1; }
-.segs { display: grid; grid-template-columns: repeat(3, 1fr); }
-.seg { padding: 14px 18px; border-left: 1px solid #e3e5e9; border-top: 4px solid var(--c); display: flex;
-  flex-direction: column; transition: background .15s; }
-label.seg:hover { background: var(--t); }
-.tl { font-size: 12.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: var(--c); }
-.tn { font-size: 30px; font-weight: 700; color: var(--c); line-height: 1.2; font-variant-numeric: tabular-nums; }
-.ts { font-size: 12.5px; color: #4b5059; display: flex; align-items: center; gap: 6px; }
-.pc { font-weight: 700; color: var(--c); background: var(--t); padding: 0 7px; border-radius: 999px; }
-.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
-.cards .card { padding: 0; overflow: hidden; border-top: 4px solid var(--c); }
-.ch { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 12px 16px 2px; }
-.ch h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .5px; color: var(--c); font-weight: 800; }
-.ch .n { font-size: 22px; font-weight: 700; color: var(--c); font-variant-numeric: tabular-nums; }
-.cb { padding: 6px 16px 12px; }
-.bar { display: grid; grid-template-columns: minmax(0, 170px) minmax(60px, 1fr) 70px; align-items: center; gap: 8px;
-  margin: 6px 0; font-size: 13px; }
-.bl { color: #3d4148; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.track { background: #f0f1f2; border-radius: 4px; height: 14px; position: relative; overflow: hidden; }
-.fill { position: absolute; left: 0; top: 0; height: 14px; border-radius: 4px; min-width: 3px; }
-.bv { font-weight: 700; color: #1c1f26; text-align: right; font-variant-numeric: tabular-nums; }
-.bv small { color: #b3261e; font-weight: 700; }
-p.none { margin: 6px 0; color: #6b7280; font-size: 13px; }
-.list { margin-top: 12px; padding: 0; overflow: hidden; }
-.list .top { padding: 14px 18px 10px; border-bottom: 1px solid #eeeeeb; }
-.list .top h2, .shared h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .5px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.chip { font-size: 13px; padding: 4px 11px; border-radius: 999px; border: 1px solid #d3d6db; cursor: pointer;
-  color: #3d4148; background: #fff; }
+label.tile { cursor: pointer; transition: background .15s; }
+label.tile:hover { background: #fafaf8; }
+.tile .sub b { color: var(--c); }
+.panels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+.panel h3 { margin: 0 0 10px; font-size: 13px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase;
+  color: #1c1f26; }
+.bar { display: grid; grid-template-columns: minmax(0, 1fr) 90px auto; align-items: center; gap: 10px; margin: 7px 0;
+  font-size: 14px; }
+.bl { color: #1c1f26; line-height: 1.3; }
+.track { background: #f0f1f2; border-radius: 4px; height: 12px; position: relative; overflow: hidden; }
+.fill { position: absolute; left: 0; top: 0; height: 12px; border-radius: 4px; min-width: 3px; }
+.bv { font-weight: 700; color: #1c1f26; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bv span { color: #b3261e; font-weight: 600; }
+.panel p { margin: 4px 0; font-size: 14px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.chip { font-size: 13.5px; padding: 4px 12px; border-radius: 999px; border: 1px solid #d3d6db; cursor: pointer;
+  color: #1c1f26; background: #fff; }
 .chip b { margin-left: 3px; }
-.scroll { max-height: 560px; overflow: auto; }
+.tbl.list { max-height: 620px; overflow: auto; }
 table.rows { table-layout: fixed; }
-table.rows th { position: sticky; top: 0; z-index: 1; background: #f7f7f5; text-align: left; font-size: 11.5px;
-  color: #6b7280; padding: 8px 14px; border-bottom: 1px solid #e3e5e9; }
-table.rows td { text-align: left; padding: 9px 14px; border-bottom: 1px solid #f0f0ee; vertical-align: top;
-  white-space: normal; overflow-wrap: anywhere; }
+table.rows th, table.rows td { text-align: left; }
+table.rows td { padding: 10px 12px; vertical-align: top; white-space: normal; overflow-wrap: anywhere; font-size: 14px; }
 table.rows tbody tr { display: none; }
 table.rows tbody tr:hover td { background: #fafaf8; }
+.risk { display: inline-block; color: #fff; font-size: 12px; font-weight: 800; letter-spacing: .4px; border-radius: 6px;
+  padding: 2px 10px; white-space: nowrap; }
+.assessment b { display: block; color: #1c1f26; }
 .clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.pattern { display: inline-block; font-size: 11.5px; color: #1c1f26; background: #f0f1f2; padding: 1px 8px;
-  border-radius: 999px; margin-bottom: 3px; }
-.warn { display: block; color: #8a6100; font-size: 12px; }
-.risk { display: inline-block; text-align: center; color: #fff; font-size: 11.5px; font-weight: 700;
-  border-radius: 999px; padding: 2px 8px; }
+.verify { display: block; margin-top: 3px; color: #7a5500; font-size: 13px; font-weight: 600; }
 a.uid { font-weight: 700; color: #0b57d0; text-decoration: none; font-family: Consolas, "Courier New", monospace; }
-.shared { margin-top: 12px; padding: 14px 18px; }
-.shared td { white-space: normal; }
-.shared .accts a { margin-right: 6px; }
-.scope { margin-top: 12px; padding: 14px 18px; font-size: 13.5px; }
-.scope h2 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .5px; }
-.scope ul { margin: 4px 0 10px; padding-left: 20px; }
-@media (max-width: 980px) { .cards, .sum { grid-template-columns: 1fr; } .segs { grid-template-columns: 1fr; } }
+.accts summary { cursor: pointer; color: #0b57d0; font-weight: 600; }
+.accts div { margin-top: 6px; line-height: 1.8; }
+.accts a, .accts span.mono { margin-right: 8px; }
+.scope { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.scope ul { margin: 0; padding-left: 18px; font-size: 14px; }
+.scope li { margin: 4px 0; }
+@media (max-width: 980px) { .panels, .scope { grid-template-columns: 1fr; } .tiles { grid-template-columns: 1fr 1fr; } }
 """
 )
 
 
 def _bars(items: list[tuple[str, int, int]], colour: str, empty: str) -> str:
-    """(label, value, of them high risk) rows as bars."""
+    """(label, accounts, of them high risk) rows as bars."""
     if not items:
-        return f"<p class='none'>{e(empty)}</p>"
+        return f"<p>{e(empty)}</p>"
     top = max(v for _, v, _ in items) or 1
     return "".join(
-        f"<div class='bar'><span class='bl' title='{e(label)}'>{e(label)}</span><span class='track'>"
+        f"<div class='bar'><span class='bl'>{e(label)}</span><span class='track'>"
         f"<span class='fill' style='width:{v / top * 100:.1f}%;background:{colour}'></span></span>"
-        f"<span class='bv'>{n(v)}{f' <small>{n(h)} high</small>' if h else ''}</span></div>"
+        f"<span class='bv'>{n(v)}{f' <span>· {n(h)} high risk</span>' if h else ''}</span></div>"
         for label, v, h in items
     )
 
@@ -105,47 +83,52 @@ def _link(r: dict) -> str:
     return f"<span class='mono'>{e(r['user_id'])}</span>"
 
 
-def _shared_table(shared_ips: list[dict], by_user: dict[str, dict], brief_rows: int) -> str:
+def _shared(shared_ips: list[dict], by_user: dict[str, dict]) -> str:
+    title = f"<div class='part'>Shared addresses with many short logins ({n(len(shared_ips))})</div>"
     if not shared_ips:
-        body = "<p class='none'>No IP was used briefly by many accounts in this window.</p>"
-    else:
-        trs = []
-        for ip in shared_ips:
-            accounts = [by_user[u] for u in ip["accounts"] if u in by_user]
-            links = " ".join(_link(r) for r in accounts[:30])
-            if len(accounts) > 30:
-                links += f" <span class='muted'>and {n(len(accounts) - 30)} more</span>"
-            owner = (ip["owner"] or "owner unknown") + (f" (AS{ip['asn']})" if ip["asn"] else "")
-            trs.append(
-                f"<tr><td class='l mono'>{e(ip['ip'])}</td><td class='l'>{e(country_name(ip['country']))}</td>"
-                f"<td class='l'>{e(owner)}</td><td>{n(ip['users'])}</td><td>{n(ip['brief_users'])}</td>"
-                f"<td>{hhmm(ip['brief_first'])}&ndash;{hhmm(ip['brief_last'])}</td>"
-                f"<td class='l accts'>{links}</td></tr>"
-            )
-        body = (
-            "<div class='tbl'><table><thead><tr><th class='l'>IP address</th><th class='l'>Country</th>"
-            "<th class='l'>Network owner</th><th>Accounts</th><th>Brief accounts</th><th>Brief between</th>"
-            f"<th class='l'>Accounts on this IP</th></tr></thead><tbody>{''.join(trs)}</tbody></table></div>"
+        return title + "<div class='panel'><p>No shared address with many short logins in this period.</p></div>"
+    trs = []
+    for ip in shared_ips:
+        accounts = [by_user[u] for u in ip["accounts"] if u in by_user]
+        high = sum(r["risk"] == "high risk" for r in accounts)
+        links = " ".join(_link(r) for r in accounts[:MAX_LINKS])
+        if len(accounts) > MAX_LINKS:
+            links += f" and {n(len(accounts) - MAX_LINKS)} more"
+        listing = (
+            f"<details class='accts'><summary>{n(len(accounts))} accounts"
+            f"{f', {n(high)} high risk' if high else ''}</summary><div>{links}</div></details>"
+            if accounts
+            else "-"
+        )
+        trs.append(
+            f"<tr><td class='l mono'>{e(ip['ip'])}</td><td class='l'>{e(country_name(ip['country']))}</td>"
+            f"<td class='l wrap'>{e(ip['owner'] or 'Unknown provider')}</td><td>{n(ip['users'])}</td>"
+            f"<td>{n(ip['brief_users'])}</td><td>{hhmm(ip['brief_first'])}&ndash;{hhmm(ip['brief_last'])}</td>"
+            f"<td class='l wrap'>{listing}</td></tr>"
         )
     return (
-        f"<section class='card shared'><h2>IPs used briefly by many accounts ({n(len(shared_ips))})</h2>"
-        f"<p class='muted'>Each IP: many accounts touched it for {brief_rows} events or fewer. Automated login "
-        "tools trying many accounts leave this trace. Busy shared IPs (mobile networks, offices) are not listed "
-        f"unless most of their accounts were brief.</p>{body}</section>"
+        title + "<div class='tbl'><table><thead><tr><th class='l'>Address</th><th class='l'>Country</th>"
+        "<th class='l'>Provider</th><th>Accounts</th><th>With short logins</th><th>Short logins</th>"
+        f"<th class='l'>Selected accounts</th></tr></thead><tbody>{''.join(trs)}</tbody></table></div>"
     )
 
 
 def _scope(home: str) -> str:
     h = e(country_name(home))
-    return f"""<section class="card scope"><h2>What this report covers</h2>
-<ul><li>Accounts used from an IP outside {h}, through Tor or a published cloud range (AWS, Google Cloud), or on an
-IP used briefly by many accounts.</li>
-<li>Facts come from the log and published IP lists. The risk and pattern are the AI's assessment, to be verified.</li></ul>
-<h2>What it does not cover</h2>
-<ul><li>Someone else using the account from {h} networks (the IP looks like the customer's).</li>
-<li>Telling a VPN user or a roaming traveller apart from someone else with certainty.</li>
-<li>Whether a login succeeded, the device, or what was done in the account (not in the log).</li>
-<li>Activity before this window: each window is judged on its own.</li></ul></section>"""
+    return f"""<div class="part">Scope</div>
+<section class="scope">
+  <div class="panel"><h3>Covered</h3><ul>
+    <li>Accounts used from an address outside {h}.</li>
+    <li>Accounts used from a cloud server or an anonymity network (Tor).</li>
+    <li>Accounts on a shared address with many short logins.</li>
+    <li>Changes of country too fast to travel. When one side is a mobile network in {h}, this may be a roaming phone;
+      such accounts are marked high risk for review.</li></ul></div>
+  <div class="panel"><h3>Not covered</h3><ul>
+    <li>Someone else using the account from networks in {h}.</li>
+    <li>Someone else using a commercial VPN with no other warning sign.</li>
+    <li>Whether a login succeeded, the device used, or the actions taken in the account.</li>
+    <li>Activity before this period: each period is assessed on its own.</li></ul></div>
+</section>"""
 
 
 def render_daily_report(
@@ -156,7 +139,7 @@ def render_daily_report(
     in_progress: bool,
     ip_db: dict,
     home: str,
-    brief_rows: int = 3,
+    brief_rows: int = 3,  # kept for callers; the page no longer explains the short-login rule
 ) -> str:
     """`rows`: one per chosen account: user_id, priority, reasons, countries, foreign_owners, risk (high risk,
     low risk or not assessed), pattern, summary, status, check_note, report (relative link).
@@ -166,49 +149,43 @@ def render_daily_report(
     by_risk = Counter(r["risk"] for r in rows)
     chosen = len(rows)
     waiting = by_risk.get("not assessed", 0)
-    short = {k: v.format(home=country_name(home)) for k, v in REASON_SHORT.items()}
+    home_name = country_name(home)
 
-    segs = "".join(
-        f"<label for='show-{KEYS[k]}' class='seg' style='--c:{RISK[k][0]};--t:{RISK[k][1]}'>"
-        f"<span class='tl'>{LABELS[k]}</span><span class='tn'>{n(by_risk.get(k, 0))}</span>"
-        f"<span class='ts'><span class='pc'>{(by_risk.get(k, 0) / chosen * 100 if chosen else 0):.0f}%</span>"
-        "of selected</span></label>"
-        for k in ORDER
+    tiles = (
+        "<label for='show-all' class='tile' style='border-top-color:#3d4148;--c:#3d4148'>"
+        f"<div class='num'>{n(chosen)}</div><div class='lbl'>Accounts selected</div>"
+        f"<div class='sub'>of {n(job1['users'])} active accounts</div></label>"
     )
-    summary = (
-        f"<section class='card sum'><label for='show-all' class='total'><span class='tl'>Accounts selected</span>"
-        f"<span class='tn'>{n(chosen)}</span><span class='ts'>of {n(job1['users'])} accounts in the window "
-        f"({chosen / max(job1['users'], 1) * 100:.1f}%)</span></label><div class='segs'>{segs}</div></section>"
-    )
+    for k in ORDER:
+        count = by_risk.get(k, 0)
+        share = count / chosen * 100 if chosen else 0
+        tiles += (
+            f"<label for='show-{KEYS[k]}' class='tile' style='border-top-color:{RISK[k][0]};--c:{RISK[k][0]}'>"
+            f"<div class='num'>{n(count)}</div><div class='lbl'>{LABELS[k]}</div>"
+            f"<div class='sub'><b>{share:.0f}%</b> of selected</div></label>"
+        )
 
     reason_rows = []
     for reason in REASONS:
         members = [r for r in rows if reason in r["reasons"]]
         if members:
-            reason_rows.append((short[reason], len(members), sum(r["risk"] == "high risk" for r in members)))
-    card1 = (
-        f"<div class='card' style='--c:#3d4148'><div class='ch'><h2>Selected because</h2><span class='n'>{n(chosen)}"
-        f"</span></div><div class='cb'>{_bars(reason_rows, '#3d4148', 'No accounts selected.')}"
-        "<p class='none'>An account can match more than one rule.</p></div></div>"
-    )
+            label = REASON_LABEL[reason].format(home=home_name)
+            reason_rows.append((label, len(members), sum(r["risk"] == "high risk" for r in members)))
     high = [r for r in rows if r["risk"] == "high risk"]
     countries = Counter(c for r in high for c in r["countries"] if c != home)
     owners = Counter(o for r in high for o in r["foreign_owners"])
-    card2 = (
-        f"<div class='card' style='--c:{RISK['high risk'][0]}'><div class='ch'><h2>High risk by country</h2>"
-        f"<span class='n'>{n(len(high))}</span></div><div class='cb'>"
+    panels = (
+        "<section class='panels'>"
+        f"<div class='panel'><h3>Selection criteria</h3>{_bars(reason_rows, '#3d4148', 'No accounts selected.')}</div>"
+        "<div class='panel'><h3>High-risk accounts by country</h3>"
         + _bars(
             [(country_name(c), v, 0) for c, v in countries.most_common(8)],
             RISK["high risk"][0],
-            f"No high-risk accounts with an IP outside {country_name(home)}.",
+            f"No high-risk accounts outside {home_name}.",
         )
-        + "</div></div>"
-    )
-    card3 = (
-        f"<div class='card' style='--c:#6d4c9f'><div class='ch'><h2>High risk by network owner</h2>"
-        f"<span class='n'>{n(len(owners))}</span></div><div class='cb'>"
-        + _bars([(o, v, 0) for o, v in owners.most_common(8)], "#6d4c9f", "No network owners to show.")
-        + f"<p class='none'>Owners of IPs outside {e(country_name(home))} or flagged.</p></div></div>"
+        + "</div><div class='panel'><h3>High-risk accounts by provider</h3>"
+        + _bars([(o, v, 0) for o, v in owners.most_common(8)], "#6d4c9f", "No providers to show.")
+        + "</div></section>"
     )
 
     rank = {k: i for i, k in enumerate(ORDER)}
@@ -217,17 +194,20 @@ def render_daily_report(
         colour = RISK.get(r["risk"], RISK["not assessed"])[0]
         key = KEYS.get(r["risk"], "waiting")
         if r["risk"] == "not assessed":
-            ai = "<span class='muted'>Not assessed by the AI yet: run job 2 again.</span>"
+            ai = "To be assessed in the next run."
         else:
-            pattern = f"<span class='pattern'>{e(r['pattern'])}</span><br>" if r.get("pattern") else ""
-            ai = f"{pattern}<span class='clamp' title='{e(r['summary'])}'>{e(r['summary'])}</span>"
+            label = f"<b>{e(pattern_label(r['pattern']))}</b>" if r.get("pattern") else ""
+            ai = f"{label}<span class='clamp' title='{e(r['summary'])}'>{e(r['summary'])}</span>"
             if r.get("check_note"):
-                ai += "<span class='warn'>Check the answer against the facts.</span>"
-        reasons = "".join(f"<span class='tag reason'>{e(short[x])}</span>" for x in r["reasons"])
+                ai += "<span class='verify'>Please verify: see the note in the account report.</span>"
+        tags = "".join(
+            f"<span class='tag {REASON_TAG[x][1]}'>{e(REASON_TAG[x][0].format(home=home_name))}</span>"
+            for x in r["reasons"]
+        )
         body.append(
             f"<tr class='g-all g-{key}'><td>{_link(r)}</td><td><span class='risk' style='background:{colour}'>"
-            f"{e(LABELS.get(r['risk'], r['risk']))}</span></td><td>{ai}</td><td>{reasons}</td>"
-            f"<td>{e(', '.join(country_name(c) for c in r['countries'][:4]))}</td></tr>"
+            f"{e(LABELS.get(r['risk'], r['risk']).upper())}</span></td><td class='assessment'>{ai}</td>"
+            f"<td>{tags}</td><td>{e(', '.join(country_name(c) for c in r['countries'][:4]))}</td></tr>"
         )
     filters = [("all", "All", chosen, "#3d4148")] + [(KEYS[k], LABELS[k], by_risk.get(k, 0), RISK[k][0]) for k in ORDER]
     radios = "".join(
@@ -239,28 +219,29 @@ def render_daily_report(
         for key, label, v, c in filters
     )
     filter_css = "".join(
-        f"#show-{key}:checked ~ .list tr.g-{key} {{ display: table-row; }}\n"
-        f"#show-{key}:checked ~ .list .c-{key} {{ background: var(--c); color: #fff; border-color: var(--c); }}\n"
+        f"#show-{key}:checked ~ .tbl.list tr.g-{key} {{ display: table-row; }}\n"
+        f"#show-{key}:checked ~ .chips .c-{key} {{ background: var(--c); color: #fff; border-color: var(--c); }}\n"
+        f"#show-{key}:checked ~ .tiles label[for='show-{key}'] {{ box-shadow: inset 0 0 0 2px var(--c); }}\n"
         for key, *_ in filters
     )
     listing = (
-        f"<section class='card list'><div class='top'><h2>Accounts</h2><div class='chips'>{chips}</div></div>"
-        "<div class='scroll'><table class='rows'><colgroup><col style='width:13%'><col style='width:12%'>"
+        f"<div class='part'>Accounts</div><div class='chips'>{chips}</div>"
+        "<div class='tbl list'><table class='rows'><colgroup><col style='width:12%'><col style='width:13%'>"
         "<col style='width:43%'><col style='width:17%'><col style='width:15%'></colgroup>"
-        "<thead><tr><th>Account</th><th>Risk</th><th>AI assessment</th><th>Selected because</th><th>Countries</th>"
-        f"</tr></thead><tbody>{''.join(body)}</tbody></table></div></section>"
+        "<thead><tr><th>Account</th><th>Risk</th><th>Assessment</th><th>Selection criteria</th><th>Countries</th>"
+        f"</tr></thead><tbody>{''.join(body)}</tbody></table></div>"
     )
 
     notes = []
     if in_progress:
         notes.append(
-            f"<div class='info'><b>In progress:</b> the accounts the AI finished by {generated:%H:%M}; "
+            f"<div class='info'><b>In progress:</b> accounts assessed by {generated:%H:%M}; "
             f"{n(waiting)} are still waiting.</div>"
         )
     elif waiting:
         notes.append(
             f"<div class='note'><b>Partial report:</b> {n(waiting)} of {n(chosen)} selected accounts are not yet "
-            "assessed (cutoff, stop or no valid AI answer). Run job 2 again, then job 3.</div>"
+            "assessed. They will be assessed when job 2 and job 3 run again.</div>"
         )
     badge = (
         " <span class='badge'>In progress</span>"
@@ -268,6 +249,7 @@ def render_daily_report(
         else (" <span class='badge'>Partial</span>" if waiting else "")
     )
     by_user = {r["user_id"]: r for r in rows}
+    month = ip_db.get("dbip_month", "")
     return f"""<!doctype html>
 <html>
 <head>
@@ -282,16 +264,17 @@ def render_daily_report(
 <body>
 <header>
   <h1>{TITLE} &middot; Daily report{badge}</h1>
-  <div class="meta"><span>Window (log time) <b>{start:%d %b %Y %H:%M} to {end:%d %b %Y %H:%M}</b></span>
-    <span>Generated <b>{generated:%d %b %Y, %H:%M}</b></span>
-    <span>IP data: <a href="https://db-ip.com">DB-IP</a> {e(ip_db.get("dbip_month", ""))}</span></div>
+  <div class="meta"><span>Period: <b>{start:%d %b %Y %H:%M} to {end:%d %b %Y %H:%M}</b></span>
+    <span>Report date: <b>{generated:%d %b %Y, %H:%M}</b></span></div>
 </header>
 {"".join(notes)}
 {radios}
-{summary}
-<section class="cards">{card1}{card2}{card3}</section>
+<div class="part">Overview</div>
+<section class="tiles">{tiles}</section>
+{panels}
 {listing}
-{_shared_table(shared_ips, by_user, brief_rows)}
+{_shared(shared_ips, by_user)}
 {_scope(home)}
+<footer>IP data: <a href="https://db-ip.com">DB-IP</a>{(" " + e(month)) if month else ""}.</footer>
 </body>
 </html>"""

@@ -72,7 +72,16 @@ def main() -> None:
             set()
             if args.redo
             else {
-                c["user_id"] for c in queue if runs.verdict_for(users_dir, c["user_id"], c["card"], retry_failed=True)
+                c["user_id"]
+                for c in queue
+                if runs.verdict_for(
+                    users_dir,
+                    c["user_id"],
+                    c["card"],
+                    prompt_version=verdict.PROMPT_VERSION,
+                    model=s.llm_model,
+                    retry_failed=True,
+                )
             }
         )
         todo = [c for c in queue if c["user_id"] not in done_ids]

@@ -27,8 +27,17 @@ def card_sha(card: str) -> str:
     return hashlib.sha256(card.encode("utf-8")).hexdigest()[:16]
 
 
-def verdict_for(users_dir: Path, user_id: str, card: str, *, retry_failed: bool = False) -> dict | None:
-    """The saved verdict of a user, only if it was made for this exact card (job 1 may have been re-run).
+def verdict_for(
+    users_dir: Path,
+    user_id: str,
+    card: str,
+    *,
+    prompt_version: str | None = None,
+    model: str | None = None,
+    retry_failed: bool = False,
+) -> dict | None:
+    """The saved verdict of a user, only if it was made for this exact card (job 1 may have been re-run) and, when
+    given, with that prompt version and model (a changed prompt or model means every account is asked again).
 
     With retry_failed, a verdict the AI never produced (status ai_failed) counts as missing, so job 2
     asks again on a re-run. Reports leave it off and still show those users as "not assessed".
@@ -41,6 +50,10 @@ def verdict_for(users_dir: Path, user_id: str, card: str, *, retry_failed: bool 
     except (OSError, ValueError):
         return None
     if data.get("card_sha") != card_sha(card):
+        return None
+    if prompt_version is not None and data.get("prompt_version") != prompt_version:
+        return None
+    if model is not None and data.get("model") != model:
         return None
     if retry_failed and data.get("status") == "ai_failed":
         return None
