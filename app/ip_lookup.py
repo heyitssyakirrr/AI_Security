@@ -63,6 +63,11 @@ CREATE OR REPLACE MACRO ipw_key(s) AS CASE ipw_version(s)
 """
 
 
+def _q(path: Path) -> str:
+    """A file path as a quoted SQL string: safe for folder names with an apostrophe."""
+    return "'" + path.as_posix().replace("'", "''") + "'"
+
+
 def add_macros(con: duckdb.DuckDBPyConnection) -> None:
     con.execute(SQL_MACROS)
 
@@ -205,26 +210,25 @@ def prepare(ref_dir: Path, month: str | None = None) -> None:
                  country, NULLIF(region, '') AS region, NULLIF(city, '') AS city, lat, lon
           FROM (SELECT ipw_clean(column0) s, ipw_clean(column1) e, column3 country, column4 region,
                        column5 city, column6::DOUBLE lat, column7::DOUBLE lon
-                FROM read_csv('{city.as_posix()}', header = false, all_varchar = true))
+                FROM read_csv({_q(city)}, header = false, all_varchar = true))
           WHERE ipw_version(s) IS NOT NULL AND country IS NOT NULL AND country <> 'ZZ'
           ORDER BY version, start_key
-        ) TO '{(ref_dir / CITY_PARQUET).as_posix()}' (FORMAT parquet, COMPRESSION zstd)""")
+        ) TO {_q(ref_dir / CITY_PARQUET)} (FORMAT parquet, COMPRESSION zstd)""")
     con.execute(f"""
         COPY (
           SELECT ipw_version(s) AS version, ipw_key(s) AS start_key, ipw_key(e) AS end_key,
                  TRY_CAST(column2 AS INTEGER) AS asn, column3 AS owner
           FROM (SELECT ipw_clean(column0) s, ipw_clean(column1) e, column2, column3
-                FROM read_csv('{asn.as_posix()}', header = false, all_varchar = true))
+                FROM read_csv({_q(asn)}, header = false, all_varchar = true))
           WHERE ipw_version(s) IS NOT NULL
           ORDER BY version, start_key
-        ) TO '{(ref_dir / ASN_PARQUET).as_posix()}' (FORMAT parquet, COMPRESSION zstd)""")
+        ) TO {_q(ref_dir / ASN_PARQUET)} (FORMAT parquet, COMPRESSION zstd)""")
     con.execute("CREATE TABLE cloud (version INTEGER, start_key UBIGINT, end_key UBIGINT, label VARCHAR)")
     rows = _cloud_rows(ref_dir)
     if rows:
         con.executemany("INSERT INTO cloud VALUES (?, ?, ?, ?)", rows)
     con.execute(
-        f"COPY (SELECT * FROM cloud ORDER BY version, start_key) TO '{(ref_dir / CLOUD_PARQUET).as_posix()}' "
-        "(FORMAT parquet)"
+        f"COPY (SELECT * FROM cloud ORDER BY version, start_key) TO {_q(ref_dir / CLOUD_PARQUET)} (FORMAT parquet)"
     )
     con.close()
     tor = ref_dir / TOR_FILE
@@ -278,7 +282,7 @@ def lookup_sql(ref_dir: Path, ips_table: str) -> str:
     tor = ref_dir / TOR_FILE
     tor_sql = (
         (
-            f"(SELECT DISTINCT trim(column0) AS ip FROM read_csv('{tor.as_posix()}', header = false, "
+            f"(SELECT DISTINCT trim(column0) AS ip FROM read_csv({_q(tor)}, header = false, "
             "columns = {'column0': 'VARCHAR'}))"
         )
         if tor.exists()
@@ -292,14 +296,14 @@ def lookup_sql(ref_dir: Path, ips_table: str) -> str:
                  CASE WHEN kv.key <= r.end_key THEN r.city END AS city,
                  CASE WHEN kv.key <= r.end_key THEN r.lat END AS lat,
                  CASE WHEN kv.key <= r.end_key THEN r.lon END AS lon
-          FROM kv ASOF LEFT JOIN read_parquet('{(ref_dir / CITY_PARQUET).as_posix()}') r
+          FROM kv ASOF LEFT JOIN read_parquet({_q(ref_dir / CITY_PARQUET)}) r
             ON kv.version = r.version AND kv.key >= r.start_key),
     a AS (SELECT kv.ip, CASE WHEN kv.key <= r.end_key THEN r.asn END AS asn,
                  CASE WHEN kv.key <= r.end_key THEN r.owner END AS owner
-          FROM kv ASOF LEFT JOIN read_parquet('{(ref_dir / ASN_PARQUET).as_posix()}') r
+          FROM kv ASOF LEFT JOIN read_parquet({_q(ref_dir / ASN_PARQUET)}) r
             ON kv.version = r.version AND kv.key >= r.start_key),
     g AS (SELECT kv.ip, CASE WHEN kv.key <= r.end_key THEN r.label END AS cloud
-          FROM kv ASOF LEFT JOIN read_parquet('{(ref_dir / CLOUD_PARQUET).as_posix()}') r
+          FROM kv ASOF LEFT JOIN read_parquet({_q(ref_dir / CLOUD_PARQUET)}) r
             ON kv.version = r.version AND kv.key >= r.start_key),
     t AS {tor_sql}
     SELECT k.ip, k.version, c.country, c.region, c.city, c.lat, c.lon, a.asn, a.owner, g.cloud,

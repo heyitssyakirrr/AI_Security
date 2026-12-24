@@ -8,10 +8,9 @@ TITLE = "IP Watch"
 
 # risk: (colour, tint, plain name, review pill)
 RISK = {
-    "high risk": ("#b3261e", "#fdf1ef", "HIGH RISK", "Review first"),
-    "unsure": ("#8a6100", "#fdf6e3", "UNSURE", "Review"),
+    "high risk": ("#b3261e", "#fdf1ef", "HIGH RISK", "Review"),
     "low risk": ("#1c7a4d", "#eef7f1", "LOW RISK", "No action needed"),
-    "not finished": ("#3f6fb5", "#e9f0fa", "NOT FINISHED", "Waiting for AI"),
+    "not assessed": ("#3f6fb5", "#e9f0fa", "NOT YET ASSESSED", "Run job 2 again"),
 }
 AMBER, GREY, INK, DETAILS = "#c9a227", "#6b7280", "#1c1f26", "#6d4c9f"
 COUNTRY_COLOURS = ["#3d4148", "#0b57d0", "#b3261e", "#c9a227", "#1c7a4d", "#6d4c9f", "#8a6100", "#0f766e"]
@@ -61,10 +60,7 @@ tr.hit td { background: #fff4d6; font-weight: 600; }
 tr.hit td:first-child { box-shadow: inset 4px 0 0 #c9a227; }
 .tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .3px; padding: 1px 8px; border-radius: 4px;
   margin: 1px 4px 1px 0; }
-.tag.cloud { color: #fff; background: #b3261e; }
-.tag.tor { color: #fff; background: #1c1f26; }
-.tag.shared { color: #7a5500; background: #fdf6e3; border: 1px solid #c9a227; }
-.tag.foreign { color: #0b57d0; background: #e9f0fa; }
+.tag.flag { color: #fff; background: #b3261e; }
 .tag.reason { color: #3d4148; background: #ecebe8; }
 .mono { font-family: Consolas, "Courier New", monospace; font-size: 13px; }
 footer { margin-top: 36px; padding-top: 12px; border-top: 1px solid #e3e5e9; font-size: 12.5px; color: #6b7280; }

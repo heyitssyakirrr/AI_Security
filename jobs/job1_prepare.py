@@ -39,7 +39,6 @@ def main() -> None:
             s.tor_list_url,
             s.download_timeout_seconds,
         )
-        cards.configure(s.home_mobile_owners, s.hosting_owners)
         con = facts.connect()
         counts = facts.load_and_lookup(con, source, s.reference_dir)
         if not counts["rows"]:
@@ -61,8 +60,14 @@ def main() -> None:
         )
         if counts["ip_not_found_share"] > 0.05:
             log.warning("More than 5%% of IPs were not found: is the IP database old, or the IP column wrong?")
+        if counts["rows_skipped_share"] > 0.01:
+            log.warning(
+                "%d rows (%.1f%%) were skipped: an empty or invalid time, account or IP. Check the input file.",
+                counts["rows_skipped"],
+                100 * counts["rows_skipped_share"],
+            )
 
-        reasons = facts.choose(con, s, name)
+        reasons = facts.choose(con, s)
         facts.card_tables(con, s)
         facts.export(con, job1)
         chosen = con.execute("SELECT count(*) FROM chosen").fetchone()[0]
@@ -73,20 +78,15 @@ def main() -> None:
             ", ".join(f"{k} {v}" for k, v in reasons.items()),
         )
 
-        pq = lambda n: f"read_parquet('{(job1 / n).as_posix()}')"  # noqa: E731
+        pq = lambda n: runs.parquet_sql(job1 / n)  # noqa: E731
         users = cards.load_facts(con, pq("chosen_users.parquet"), pq("chosen_ips.parquet"), pq("stretches.parquet"))
         window = (start, max(end, start + timedelta(minutes=1)))
         tokens = 0
         with open(job1 / "cards.jsonl.tmp", "w", encoding="utf-8") as out:
-            for f in sorted(users.values(), key=lambda f: (-f.priority, f.user_id)):
+            # Riskiest first: a Tor, cloud or shared-briefly IP, then the accounts with the most countries.
+            for f in sorted(users.values(), key=lambda f: (-f.priority, -len(f.countries), f.user_id)):
                 text = cards.build_card(
-                    f,
-                    window,
-                    s.home_country,
-                    s.brief_touch_rows,
-                    s.card_max_ips,
-                    s.card_max_stretches,
-                    s.shared_ip_min_users,
+                    f, window, s.home_country, s.brief_touch_rows, s.card_max_ips, s.card_max_stretches
                 )
                 tokens += len(text) // 4
                 out.write(
@@ -115,11 +115,9 @@ def main() -> None:
                 "ip_database": manifest,
                 "settings": {
                     "home_country": s.home_country,
-                    "random_check_share": s.random_check_share,
                     "brief_touch_rows": s.brief_touch_rows,
                     "shared_ip_min_users": s.shared_ip_min_users,
                     "shared_ip_min_brief_share": s.shared_ip_min_brief_share,
-                    "many_ips_per_hour": s.many_ips_per_hour,
                 },
                 "finished_at": datetime.now(),
             },

@@ -1,4 +1,4 @@
-"""Tests: IP keys and lookup, choosing users, cards, the answer checks, and the three jobs end to end."""
+"""Tests: IP keys and lookup, choosing accounts, cards, the answer checks, and the three jobs end to end."""
 
 from __future__ import annotations
 
@@ -59,53 +59,68 @@ def test_lookup(ref_dir):
     assert got["10.0.0.1"][2] is None  # private address: not found
 
 
-# --- Choosing users -----------------------------------------------------------------------------
+def test_nested_cloud_ranges_merge():
+    rows = [(4, 100, 1000, "big"), (4, 200, 300, "nested"), (4, 2000, 2100, "other")]
+    assert ip_lookup._merge(rows) == [(4, 100, 1000, "big"), (4, 2000, 2100, "other")]
+
+
+# --- Choosing accounts --------------------------------------------------------------------------
 
 
 @pytest.fixture()
 def chosen(settings):
     con = facts.connect()
     facts.load_and_lookup(con, facts.Source(settings.input_file), settings.reference_dir)
-    facts.choose(con, settings, "window=test")
+    facts.choose(con, settings)
     facts.card_tables(con, settings)
     return con, dict(con.execute("SELECT u, reasons FROM chosen").fetchall())
 
 
 def test_choose(chosen):
     _, reasons = chosen
-    assert "U_NORMAL" not in reasons and "U_V6" not in reasons  # only normal Malaysian networks
-    assert set(reasons["U_CLOUD"]) == {"cloud_or_tor", "foreign_ip"}
+    for user in ("U_NORMAL", "U_V6", *(f"U_MOB{m}" for m in range(10))):
+        assert user not in reasons  # only Malaysian networks, no flag
+    assert reasons["U_CLOUD"] == ["cloud_or_tor", "foreign_ip"]
     assert reasons["U_TOR"] == ["cloud_or_tor", "foreign_ip"]
     assert reasons["U_TRAVEL"] == ["foreign_ip"]
-    assert all("shared_minor_ip" in reasons[f"U_VICTIM{v:02d}"] for v in range(25))
+    assert all(reasons[f"U_VICTIM{v:02d}"] == ["shared_brief_ip", "foreign_ip"] for v in range(25))
 
 
-def test_random_check_is_repeatable(settings):
-    def pick(share: float) -> set[str]:
-        con = facts.connect()
-        facts.load_and_lookup(con, facts.Source(settings.input_file), settings.reference_dir)
-        facts.choose(con, settings.__class__(**{**settings.__dict__, "random_check_share": share}), "window=x")
-        return {u for u, r in con.execute("SELECT u, reasons FROM chosen").fetchall() if "random_check" in r}
+def test_shared_ip_rule(chosen):
+    con, reasons = chosen
+    stats = {r[0]: r[1:] for r in con.execute("SELECT ip, users, brief_users, shared_brief FROM ip_stats").fetchall()}
+    # 27 accounts, 26 brief (one with no other activity that night): flagged
+    assert stats["188.166.66.66"] == (27, 26, True)
+    assert "shared_brief_ip" in reasons["U_ONLYVICTIM"]
+    # the one account that used it normally is not flagged for it (chosen only for the foreign IP)
+    assert reasons["U_HEAVY"] == ["foreign_ip"]
+    heavy = con.execute("SELECT shared_brief FROM chosen_ips WHERE u = 'U_HEAVY'").fetchone()
+    assert heavy == (False,)
+    # a busy mobile IP: 6 brief accounts, but only 60% of its 10 accounts: not flagged
+    assert stats["113.210.7.7"] == (10, 6, False)
 
-    assert pick(1.0) == pick(1.0) == {"U_NORMAL", "U_V6"}
-    assert pick(0.0) == set()
 
-
-def test_timeline_and_card(chosen, settings):
+def test_card_has_facts_only(chosen):
     con, _ = chosen
     users = cards.load_facts(
         con,
-        "(SELECT u AS user_id, reasons, priority, 1 AS events, 1 AS ips, 1 AS max_new_ips_in_hour FROM chosen)",
+        "(SELECT u AS user_id, reasons, priority, 1 AS events, 1 AS ips FROM chosen)",
         "(SELECT u AS user_id, * EXCLUDE (u) FROM chosen_ips)",
         "(SELECT u AS user_id, * EXCLUDE (u) FROM stretches)",
     )
+    window = (facts_t0(), facts_t0())
     cloud = users["U_CLOUD"]
-    assert cloud.changes >= 50 and cloud.returns >= 40  # interleaved Malaysia / Singapore
-    card = cards.build_card(cloud, (facts_t0(), facts_t0()), "MY", 3, 15, 12)
-    assert "published cloud range: AWS EC2 ap-southeast-1" in card
-    assert "Switches between countries: Malaysia and Singapore" in card
+    assert cloud.changes >= 50  # interleaved Malaysia / Singapore
+    card = cards.build_card(cloud, window, "MY", 3, 15, 12)
+    assert "in a published cloud range (AWS EC2 ap-southeast-1)" in card
+    assert "Flags: Tor exit IPs: 0; published cloud IPs: 1" in card
+    victim = cards.build_card(users["U_VICTIM03"], window, "MY", 3, 15, 12)
+    assert "flagged: used briefly by many accounts" in victim and "seen between 23:00 and 23:30" in victim
+    assert "U_VICTIM03" not in victim  # the account ID is not sent to the AI
+    for guess in ("VPN", "roaming", "TOO FAST", "explained", "normal", "km"):
+        assert guess not in card and guess not in victim
     travel = users["U_TRAVEL"]
-    assert travel.changes == 1 and not travel.fastest["too_fast"]  # a long gap: a possible flight
+    assert travel.changes == 1 and travel.shortest_gap["gap_min"] > 800  # a long gap, judged by the AI
 
 
 def facts_t0():
@@ -114,18 +129,25 @@ def facts_t0():
     return T0
 
 
+def test_country_names():
+    from app.countries import country_name
+
+    assert country_name("MY") == "Malaysia" and country_name("XK") == "Kosovo"
+    assert country_name("??") == country_name(None) == "unknown country" and country_name("QQ") == "QQ"
+
+
 # --- Answer checks ------------------------------------------------------------------------------
 
-CARD = "Customer U1. Malaysia 20:45 to 21:16, 261 events -> then Singapore 12 min later, 471 km away (2355 km/h)."
+CARD = "Malaysia 20:45 to 21:16, 261 events on 1 IP\n- Singapore 21:28 to 21:40, 30 events (12 min after the previous)"
 
 
 def good(**over) -> dict:
     a = {
-        "evidence": ["Singapore 12 min after Malaysia, 471 km away (2355 km/h)", "261 events in Malaysia"],
+        "evidence": ["Singapore 12 min after Malaysia", "261 events in Malaysia"],
+        "reason": "Two countries 12 min apart.",
+        "pattern": "possible unauthorised access",
         "risk": "high risk",
-        "summary": "Two countries 12 min apart.",
-        "why_not_the_other": "Too fast for a plane.",
-        "suggested_check": "Call the customer.",
+        "summary": "Used in Malaysia, then in Singapore 12 min later.",
     }
     return {**a, **over}
 
@@ -136,9 +158,22 @@ def test_numbers():
 
 def test_checks_pass_and_fail():
     assert verdict.problems(verdict.normalise(good()), CARD) == []
-    issues = verdict.problems(verdict.normalise(good(summary="Singapore 13 min later at 3000 km/h.")), CARD)
+    issues = verdict.problems(verdict.normalise(good(summary="Singapore 13 min later, 3000 km away.")), CARD)
     assert issues and "13" in issues[0] and "3000" in issues[0]
-    assert verdict.problems(verdict.normalise(good(risk="maybe")), CARD)
+    assert verdict.problems(verdict.normalise(good(risk="unsure")), CARD)
+    assert verdict.problems(verdict.normalise(good(pattern="burglary")), CARD)
+
+
+def test_pattern_and_risk_must_agree():
+    assert verdict.problems(verdict.normalise(good(pattern="travel")), CARD)  # travel needs low risk
+    assert verdict.problems(verdict.normalise(good(risk="low risk")), CARD)  # unauthorised access needs high
+    assert verdict.problems(verdict.normalise(good(pattern="VPN or proxy", risk="low risk")), CARD) == []
+    assert verdict.problems(verdict.normalise(good(pattern="vpn or proxy")), CARD) == []  # case is fixed
+
+
+def test_no_hacker_words():
+    issues = verdict.problems(verdict.normalise(good(reason="A hacker in Singapore.")), CARD)
+    assert issues and "hacker" in issues[-1]
 
 
 def test_parse_and_normalise():
@@ -151,31 +186,29 @@ def test_parse_and_normalise():
 class FakeClient:
     """Answers from a list, one per call."""
 
-    def __init__(self, answers):
-        self.answers, self.calls = list(answers), []
+    def __init__(self, answers, finish="stop"):
+        self.answers, self.calls, self.finish = list(answers), [], finish
 
     def chat(self, system, user, *, think, schema, max_tokens):
         self.calls.append({"think": think, "user": user})
-        return Reply(self.answers.pop(0), 0.1, 100, 50, "stop")
+        return Reply(self.answers.pop(0), 0.1, 100, 50, self.finish)
 
 
 def test_retry_fixes_numbers():
     client = FakeClient([json.dumps(good(summary="Seen 99 times.")), json.dumps(good())])
-    v = verdict.analyse(client, CARD, max_tokens=300, think_second_look=True, think_max_tokens=900)
+    v = verdict.analyse(client, CARD, max_tokens=300)
     assert v.status == "ok" and v.retries == 1 and "99" in client.calls[1]["user"]
+    assert not any(c["think"] for c in client.calls)  # thinking is never used
 
 
-def test_unsure_gets_a_second_look_with_thinking():
-    client = FakeClient([json.dumps(good(risk="unsure")), "<think>hmm</think>" + json.dumps(good(risk="low risk"))])
-    v = verdict.analyse(client, CARD, max_tokens=300, think_second_look=True, think_max_tokens=900)
-    assert v.risk == "low risk" and v.thinking_used and v.first_risk == "unsure" and client.calls[1]["think"]
+def test_bad_json_twice_is_not_assessed():
+    v = verdict.analyse(FakeClient(["nope", "still nope"]), CARD, max_tokens=300)
+    assert v.risk == "not assessed" and v.status == "ai_failed"
 
 
-def test_bad_json_twice_is_unsure_and_marked():
-    v = verdict.analyse(
-        FakeClient(["nope", "still nope"]), CARD, max_tokens=300, think_second_look=True, think_max_tokens=900
-    )
-    assert v.risk == "unsure" and v.status == "ai_failed"
+def test_cut_off_answer_is_named():
+    v = verdict.analyse(FakeClient(['{"evid', '{"evid'], finish="length"), CARD, max_tokens=10)
+    assert v.status == "ai_failed" and "cut off" in v.check_note[0]
 
 
 # --- The three jobs end to end, with a fake LLM -------------------------------------------------
@@ -185,8 +218,14 @@ def test_jobs_end_to_end(settings, monkeypatch):
     from jobs import job1_prepare, job2_analyse_users, job3_report
 
     def fake_chat(self, system, user, *, think, schema, max_tokens):
-        risk = "high risk" if "range: AWS" in user or "Tor exit list: 1" in user else "low risk"
-        answer = good(risk=risk, evidence=["Fact one.", "Fact two."], summary="What happened.")
+        flagged = "published cloud range" in user or "Tor exit IPs: 1" in user or "flagged:" in user
+        answer = good(
+            risk="high risk" if flagged else "low risk",
+            pattern="possible unauthorised access" if flagged else "travel",
+            evidence=["Fact one.", "Fact two."],
+            reason="Why.",
+            summary="What happened.",
+        )
         return Reply(json.dumps(answer), 0.1, 100, 50, "stop")
 
     monkeypatch.setattr("app.llm_client.LlmClient.chat", fake_chat)
@@ -195,49 +234,54 @@ def test_jobs_end_to_end(settings, monkeypatch):
         job.main()
     out = next(settings.output_root.glob("window=*"))
     results = (out / "job3" / "results.csv").read_text(encoding="utf-8-sig")
-    assert "U_CLOUD,high risk" in results and "U_TRAVEL,low risk" in results
-    assert (out / "job3" / "daily_report.html").exists()
-    assert (out / "job2" / "users" / "U_CLOUD.html").read_text(encoding="utf-8").count("HIGH RISK") >= 1
-    # Re-running job 2 skips users already done.
+    assert "U_CLOUD,high risk,possible unauthorised access" in results and "U_TRAVEL,low risk,travel" in results
+    assert "U_VICTIM00,high risk" in (out / "job3" / "high_risk_accounts.csv").read_text(encoding="utf-8-sig")
+    daily = (out / "job3" / "daily_report.html").read_text(encoding="utf-8")
+    assert "IPs used briefly by many accounts (1)" in daily and "188.166.66.66" in daily and "Partial" not in daily
+    page = (out / "job2" / "users" / "U_CLOUD.html").read_text(encoding="utf-8")
+    assert "HIGH RISK" in page and "Flags found" in page and "AI assessment" in page
+    assert (out / "job2" / "job2_summary.json").exists()  # the whole queue is done
+    # Re-running job 2 skips accounts already done.
     monkeypatch.setattr("app.llm_client.LlmClient.chat", lambda *a, **k: pytest.fail("called again"))
     monkeypatch.setattr(sys, "argv", ["job"])
     job2_analyse_users.main()
-    # Logs never contain user IDs.
+    # Logs never contain account IDs.
     assert not any("U_CLOUD" in p.read_text(encoding="utf-8") for p in out.glob("logs/*.log"))
+
+
+def test_partial_report_is_labelled(settings, monkeypatch):
+    from jobs import job1_prepare, job2_analyse_users, job3_report
+
+    monkeypatch.setattr(
+        "app.llm_client.LlmClient.chat",
+        lambda self, system, user, **k: Reply(json.dumps(good(pattern="travel", risk="low risk")), 0.1, 1, 1, "stop"),
+    )
+    for job, argv in ((job1_prepare, []), (job2_analyse_users, ["--limit", "3"]), (job3_report, [])):
+        monkeypatch.setattr(sys, "argv", ["job", *argv])
+        job.main()
+    out = next(settings.output_root.glob("window=*"))
+    assert "Partial" in (out / "job3" / "daily_report.html").read_text(encoding="utf-8")
+    assert not (out / "job2" / "job2_summary.json").exists()  # only part of the queue: not "finished"
+    assert json.loads((out / "job3" / "job3_summary.json").read_text(encoding="utf-8"))["partial"] is True
+
+
+# --- Settings and plumbing ----------------------------------------------------------------------
 
 
 def test_env_file_comments(tmp_path, monkeypatch):
     from app.config import load_settings
 
-    for key in ("LLM_MODEL", "IPW_RANDOM_CHECK_SHARE", "JOB2_STOP_AT"):
+    for key in ("LLM_MODEL", "IPW_SHARED_IP_MIN_USERS", "JOB2_STOP_AT"):
         monkeypatch.delenv(key, raising=False)
     env = tmp_path / ".env"
     env.write_text(
-        'LLM_MODEL="Qwen # 4B"   # a comment\nIPW_RANDOM_CHECK_SHARE=0.05   # 5%\nJOB2_STOP_AT=\n', encoding="utf-8"
+        'LLM_MODEL="Qwen # 4B"   # a comment\nIPW_SHARED_IP_MIN_USERS=7   # seven\nJOB2_STOP_AT=\n', encoding="utf-8"
     )
     s = load_settings(env)
-    assert s.llm_model == "Qwen # 4B" and s.random_check_share == 0.05 and s.job2_stop_at == ""
+    assert s.llm_model == "Qwen # 4B" and s.shared_ip_min_users == 7 and s.job2_stop_at == ""
 
 
-def test_travel_time_rule():
-    assert cards.travel_minutes(300) == 140  # KL to Singapore: plane 20 min + 2 h at airports
-    assert cards.travel_minutes(25) == 15  # Johor Bahru to Singapore by road
-    assert cards.too_fast({"gap_min": 40, "km": 300}) and not cards.too_fast({"gap_min": 150, "km": 300})
-
-
-def test_owner_words():
-    cards.configure(("digi", "maxis"), ("digitalocean", "m247"))
-    assert cards.is_home_mobile({"owner": "DiGi Telecommunications Sdn Bhd.", "country": "MY"}, "MY")
-    assert not cards.is_home_mobile({"owner": "DigitalOcean, LLC", "country": "MY"}, "MY")
-    assert cards.is_hosting({"owner": "DigitalOcean, LLC", "cloud": None})
-
-
-def test_nested_cloud_ranges_merge():
-    rows = [(4, 100, 1000, "big"), (4, 200, 300, "nested"), (4, 2000, 2100, "other")]
-    assert ip_lookup._merge(rows) == [(4, 100, 1000, "big"), (4, 2000, 2100, "other")]
-
-
-def test_env_example_loads(tmp_path, monkeypatch):
+def test_env_example_loads(monkeypatch):
     from pathlib import Path
 
     from app.config import load_settings
@@ -249,6 +293,7 @@ def test_env_example_loads(tmp_path, monkeypatch):
     s = load_settings(Path(__file__).resolve().parent.parent / ".env.example")
     assert s.job2_stop_at == "" and stop_time(s, __import__("datetime").datetime.now()) is None
     assert s.llm_model == "Qwen3.5-4B-GGUF" and s.input_file.name == "activity.parquet"
+    assert s.shared_ip_min_users == 5 and s.shared_ip_min_brief_share == 0.8
 
 
 def test_user_file_is_safe():
@@ -256,6 +301,16 @@ def test_user_file_is_safe():
 
     assert runs.user_file("U0011184") == "U0011184"
     assert runs.user_file("ABC/../x:1").startswith("u_") and "/" not in runs.user_file("a/b")
+
+
+def test_paths_with_an_apostrophe(tmp_path):
+    from app import runs
+
+    folder = tmp_path / "O'Neil"
+    folder.mkdir()
+    con = duckdb.connect()
+    con.execute(f"COPY (SELECT 1 AS x) TO {runs.sql_path(folder / 'a.parquet')} (FORMAT parquet)")
+    assert con.execute(f"SELECT x FROM {runs.parquet_sql(folder / 'a.parquet')}").fetchone() == (1,)
 
 
 def test_failed_verdict_is_retried_on_resume(tmp_path):
@@ -284,17 +339,3 @@ def test_llm_non_json_is_an_llm_error(monkeypatch, settings):
     monkeypatch.setattr(client._opener, "open", lambda *a, **k: Resp(b"<html>proxy error</html>"))
     with pytest.raises(LlmError):
         client.chat("s", "u", think=False, schema=None, max_tokens=5)
-
-
-def test_explained_fast_changes():
-    cards.configure(("digi",), ("datacamp",))
-    by_ip = {
-        "a": {"ip": "a", "owner": "Datacamp Limited", "country": "NL", "cloud": None},
-        "b": {"ip": "b", "owner": "Datacamp Limited", "country": "US", "cloud": None},
-        "c": {"ip": "c", "owner": "DiGi Telecommunications", "country": "MY", "cloud": None},
-        "d": {"ip": "d", "owner": "Telekom Indonesia", "country": "ID", "cloud": None},
-        "e": {"ip": "e", "owner": "TM Net", "country": "MY", "cloud": None},
-    }
-    assert "VPN" in cards.explained({"last_ip": "a", "next_first_ip": "b"}, by_ip, "MY")
-    assert "roaming" in cards.explained({"last_ip": "c", "next_first_ip": "d"}, by_ip, "MY")
-    assert cards.explained({"last_ip": "e", "next_first_ip": "d"}, by_ip, "MY") is None

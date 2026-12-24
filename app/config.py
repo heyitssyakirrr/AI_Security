@@ -42,14 +42,10 @@ class Settings:
     cloud_range_urls: tuple[str, ...]
     tor_list_url: str
     download_timeout_seconds: int
-    random_check_share: float
-    brief_touch_rows: int
-    shared_ip_min_users: int
-    shared_ip_min_brief_share: float
-    many_ips_per_hour: int
+    brief_touch_rows: int  # an account is "brief" on an IP with this many events or fewer there
+    shared_ip_min_users: int  # an IP is "used briefly by many accounts" with at least this many brief accounts ...
+    shared_ip_min_brief_share: float  # ... that are at least this share of the IP's accounts
     card_max_ips: int
-    home_mobile_owners: tuple[str, ...]
-    hosting_owners: tuple[str, ...]
     card_max_stretches: int
     llm_base_url: str
     llm_chat_path: str
@@ -59,9 +55,7 @@ class Settings:
     llm_timeout_seconds: int
     llm_max_tokens: int
     llm_json_schema: bool
-    llm_thinking_switch: str  # "fields" (Lemonade / llama.cpp), "tags" (/no_think, LM Studio) or "none"
-    llm_think_second_look: bool
-    llm_think_max_tokens: int
+    llm_thinking_switch: str  # how thinking is turned off: "fields" (Lemonade / llama.cpp), "tags" (LM Studio), "none"
     llm_use_proxy: bool
     job2_stop_at: str  # HH:MM, empty = no cutoff
     user_limit: int  # 0 = all chosen users (a small number for a quick test)
@@ -69,10 +63,6 @@ class Settings:
     @property
     def chat_url(self) -> str:
         return self.llm_base_url.rstrip("/") + "/" + self.llm_chat_path.lstrip("/")
-
-
-def _words(value: str) -> tuple[str, ...]:
-    return tuple(w.strip().lower() for w in value.split(",") if w.strip())
 
 
 def _bool(value: str) -> bool:
@@ -113,21 +103,10 @@ def load_settings(env_file: Path | None = None) -> Settings:
         ),
         tor_list_url=get("IPW_TOR_LIST_URL", "https://check.torproject.org/torbulkexitlist"),
         download_timeout_seconds=int(get("IPW_DOWNLOAD_TIMEOUT_SECONDS", "120")),
-        random_check_share=float(get("IPW_RANDOM_CHECK_SHARE", "0.01")),
         brief_touch_rows=int(get("IPW_BRIEF_TOUCH_ROWS", "3")),
-        shared_ip_min_users=int(get("IPW_SHARED_IP_MIN_USERS", "20")),
+        shared_ip_min_users=int(get("IPW_SHARED_IP_MIN_USERS", "5")),
         shared_ip_min_brief_share=float(get("IPW_SHARED_IP_MIN_BRIEF_SHARE", "0.8")),
-        many_ips_per_hour=int(get("IPW_MANY_IPS_PER_HOUR", "8")),
         card_max_ips=int(get("IPW_CARD_MAX_IPS", "15")),
-        home_mobile_owners=_words(
-            get("IPW_HOME_MOBILE_OWNERS", "digi,maxis,u mobile,celcom,ytl,unifi mobile,tune talk")
-        ),
-        hosting_owners=_words(
-            get(
-                "IPW_HOSTING_OWNERS",
-                "amazon,google,microsoft,alibaba,tencent,oracle,digitalocean,linode,akamai,vultr,choopa,ovh,hetzner,contabo,m247,datacamp,packethub,leaseweb,selectel,aeza,cloudflare,scaleway,hostinger,ionos,psychz,quadranet,colocrossing,zenlayer,g-core,gcore",
-            )
-        ),
         card_max_stretches=int(get("IPW_CARD_MAX_STRETCHES", "12")),
         llm_base_url=get("LLM_BASE_URL", "http://localhost:13305"),
         llm_chat_path=get("LLM_CHAT_PATH", "/v1/chat/completions"),
@@ -138,8 +117,6 @@ def load_settings(env_file: Path | None = None) -> Settings:
         llm_max_tokens=int(get("LLM_MAX_TOKENS", "500")),
         llm_json_schema=_bool(get("LLM_JSON_SCHEMA", "true")),
         llm_thinking_switch=get("LLM_THINKING_SWITCH", "fields"),
-        llm_think_second_look=_bool(get("LLM_THINK_SECOND_LOOK", "true")),
-        llm_think_max_tokens=int(get("LLM_THINK_MAX_TOKENS", "4096")),
         llm_use_proxy=_bool(get("LLM_USE_PROXY_SETTINGS", "false")),
         job2_stop_at=get("JOB2_STOP_AT", ""),
         user_limit=int(get("IPW_USER_LIMIT", "0")),

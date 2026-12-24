@@ -47,6 +47,15 @@ def verdict_for(users_dir: Path, user_id: str, card: str, *, retry_failed: bool 
     return data
 
 
+def sql_path(path: Path) -> str:
+    """A file path as a quoted SQL string: safe for folder names with an apostrophe."""
+    return "'" + path.as_posix().replace("'", "''") + "'"
+
+
+def parquet_sql(path: Path) -> str:
+    return f"read_parquet({sql_path(path)})"
+
+
 def window_name(start: datetime) -> str:
     return f"window={start:%Y%m%d_%H%M}"
 

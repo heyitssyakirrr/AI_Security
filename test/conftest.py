@@ -50,7 +50,8 @@ T0 = datetime(2026, 12, 22, 20, 0)
 
 
 def rows_for_log() -> list[tuple[datetime, str, str]]:
-    """A small window: a normal user, a cloud attacker overlap, a traveller, 25 stuffing victims, a Tor user."""
+    """A small window: a normal account, a cloud IP alongside Malaysia, a traveller, 25 stuffing victims (plus one
+    with no other activity), a busy mobile IP, a Tor user, an IPv6 account."""
     rows = []
     for i in range(40):  # normal: home + phone, all Malaysia
         rows.append((T0 + timedelta(minutes=10 * i), "U_NORMAL", "175.136.1.1" if i % 2 else "113.210.5.5"))
@@ -65,6 +66,13 @@ def rows_for_log() -> list[tuple[datetime, str, str]]:
         for i in range(5):
             rows.append((T0 + timedelta(minutes=30 * i), user, f"175.137.{v}.{i + 1}"))
         rows.append((T0 + timedelta(hours=3, minutes=v), user, "188.166.66.66"))
+    # a victim the customer did not use that night: its only activity is on the stuffing IP
+    rows.append((T0 + timedelta(hours=3, minutes=30), "U_ONLYVICTIM", "188.166.66.66"))
+    for i in range(10):  # an ordinary customer who used the same IP normally: not one of the brief accounts
+        rows.append((T0 + timedelta(hours=4, minutes=i), "U_HEAVY", "188.166.66.66"))
+    for m in range(10):  # a busy Malaysian mobile IP: 6 of 10 accounts brief (60%): normal, not flagged
+        for i in range(2 if m < 6 else 12):
+            rows.append((T0 + timedelta(minutes=5 * i + m), f"U_MOB{m}", "113.210.7.7"))
     rows.append((T0 + timedelta(hours=1), "U_TOR", "185.220.100.250"))
     rows.append((T0 + timedelta(hours=2), "U_TOR", "175.136.4.4"))
     rows.append((T0 + timedelta(hours=2, minutes=1), "U_V6", "2001:e68:5000::1"))
@@ -84,5 +92,4 @@ def settings(ref_dir, tmp_path, monkeypatch, log_file):
     monkeypatch.setenv("IPW_REFERENCE_DIR", str(ref_dir))
     monkeypatch.setenv("IPW_OUTPUT_ROOT", str(tmp_path / "output"))
     monkeypatch.setenv("IPW_INPUT_FILE", str(log_file))
-    monkeypatch.setenv("IPW_RANDOM_CHECK_SHARE", "0")
     return load_settings(env_file=tmp_path / "none.env")

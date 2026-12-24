@@ -1,39 +1,35 @@
-"""The user report: one HTML page per chosen user (like ODD's account report). No internet or script needed."""
+"""The user report: one HTML page per chosen account. No internet or script needed.
+
+Top: the AI's answer in one card. Below: the facts the AI was given (code), so an analyst can check the answer.
+"""
 
 from __future__ import annotations
 
 from datetime import datetime
 
-from app import cards
-from app.cards import UserFacts, country_name, hhmm
-from app.facts import REASON_TEXT
-from app.reports.style import AMBER, BASE_CSS, COUNTRY_COLOURS, RISK, TITLE, e, n
+from app.cards import UserFacts, hhmm, ip_flags, owner_text, reason_text
+from app.countries import country_name
+from app.reports.style import BASE_CSS, COUNTRY_COLOURS, RISK, TITLE, e, n
 
 CSS = (
     BASE_CSS
     + """
-.verdict { margin-top: 18px; background: #fff; border: 1px solid #e3e5e9; border-left: 6px solid var(--c); border-radius: 10px;
-  overflow: hidden; }
-.verdict .top { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; padding: 16px 20px; background: var(--t); }
-.verdict .lbl { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: #4b5059; }
-.verdict .level { font-size: 22px; font-weight: 800; color: var(--c); letter-spacing: .5px; }
-.verdict .review { margin-left: auto; font-size: 13px; font-weight: 700; color: #fff; background: var(--c); padding: 4px 14px;
+.answer { margin-top: 18px; background: #fff; border: 1px solid #e3e5e9; border-left: 6px solid var(--c);
+  border-radius: 10px; padding: 16px 20px; }
+.answer .top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.answer .level { font-size: 20px; font-weight: 800; color: var(--c); letter-spacing: .5px; }
+.answer .pill { font-size: 12.5px; font-weight: 700; color: #fff; background: var(--c); padding: 3px 12px;
   border-radius: 999px; }
-.verdict .headline { padding: 14px 20px 4px; font-size: 18px; font-weight: 700; color: #1c1f26; line-height: 1.4; }
-.verdict .found { display: grid; grid-template-columns: 190px 1fr; gap: 6px 16px; padding: 10px 20px 16px; font-size: 14.5px;
-  color: #1c1f26; }
-.verdict .found .k { color: #6b7280; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px;
-  padding-top: 2px; }
-.verdict .note { margin: 0 20px 16px; }
-.summary { display: grid; grid-template-columns: 3fr 2fr; gap: 14px; }
-.col { display: flex; flex-direction: column; gap: 14px; }
-.col > .panel:last-child { flex: 1; }
-.points { margin: 0; padding: 0; list-style: none; }
-.points li { position: relative; padding-left: 22px; margin: 0 0 10px; font-size: 15px; }
-.points li::before { content: ""; position: absolute; left: 4px; top: 8px; width: 9px; height: 9px; border-radius: 50%;
-  background: var(--c); }
-.reason { border-left: 4px solid var(--c); }
-.check { border-left: 4px solid #0b57d0; }
+.answer .pattern { font-size: 13px; color: #1c1f26; background: #f0f1f2; padding: 3px 10px; border-radius: 999px; }
+.answer .pattern small { color: #6b7280; font-weight: 600; text-transform: uppercase; letter-spacing: .4px;
+  margin-right: 4px; }
+.answer .headline { margin: 10px 0 6px; font-size: 17px; font-weight: 700; color: #1c1f26; line-height: 1.4; }
+.answer ul { margin: 6px 0 8px; padding-left: 20px; font-size: 14.5px; color: #1c1f26; }
+.answer li { margin: 2px 0; }
+.answer .reason { font-size: 14px; color: #3d4148; }
+.answer .reason b { color: #1c1f26; }
+.answer .meta2 { margin-top: 10px; font-size: 12.5px; color: #6b7280; }
+.answer .note { margin: 10px 0 0; }
 .timeline { background: #fff; border: 1px solid #e3e5e9; border-radius: 10px; padding: 14px 18px 10px; }
 .trow { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 10px; margin: 6px 0; font-size: 13px; }
 .track { position: relative; height: 18px; background: #f0f1f2; border-radius: 4px; }
@@ -41,25 +37,22 @@ CSS = (
 .axis { display: grid; grid-template-columns: 150px 1fr; gap: 10px; font-size: 11.5px; color: #6b7280; }
 .ticks { position: relative; height: 16px; }
 .ticks span { position: absolute; transform: translateX(-50%); }
-.facts { font-size: 13.5px; margin: 0; padding-left: 18px; }
-.facts li { margin: 3px 0; }
-@media (max-width: 860px) { .tiles { grid-template-columns: 1fr 1fr; } .summary { grid-template-columns: 1fr; }
-  .verdict .found { grid-template-columns: 1fr; } }
+.flags { margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.flags li { padding: 4px 0; }
+.flags .yes { color: #b3261e; font-weight: 700; }
+.flags .no { color: #1c7a4d; }
+.ipt td { white-space: normal; }
+.ipt td.ip { white-space: nowrap; }
+@media (max-width: 860px) { .tiles { grid-template-columns: 1fr 1fr; } }
 """
 )
 
 
-def _verdict(v: dict, f: UserFacts) -> str:
-    colour, tint, name, pill = RISK.get(v["risk"], RISK["unsure"])
-    reasons = "".join(f"<span class='tag reason'>{e(REASON_TEXT[r])}</span>" for r in f.reasons)
-    second = ""
-    if v.get("thinking_used"):
-        second = (
-            f"Yes: first answer was {e(v.get('first_risk') or 'unsure')}; a second look with thinking on "
-            f"gave {e(v['risk'])}"
-        )
-    rows = [("Chosen because", reasons), ("Second look", second or "<span class='muted'>Not needed</span>")]
-    found = "".join(f"<span class='k'>{k}</span><span>{val}</span>" for k, val in rows)
+def _answer(v: dict, f: UserFacts, home: str, model: str) -> str:
+    colour, _tint, name, pill = RISK.get(v["risk"], RISK["not assessed"])
+    selected = "; ".join(reason_text(r, home) for r in f.reasons)
+    pattern = f"<span class='pattern'><small>AI assessment</small>{e(v['pattern'])}</span>" if v.get("pattern") else ""
+    evidence = "".join(f"<li>{e(p)}</li>" for p in v.get("evidence") or [])
     note = ""
     if v.get("status") == "ai_failed":
         note = "<div class='note'><b>Not assessed by the AI:</b> " + e("; ".join(v.get("check_note") or [])) + "</div>"
@@ -67,52 +60,29 @@ def _verdict(v: dict, f: UserFacts) -> str:
         note = (
             "<div class='note'><b>Check this against the facts below:</b> " + e("; ".join(v["check_note"])) + "</div>"
         )
+    reason = f"<div class='reason'><b>Why:</b> {e(v['reason'])}</div>" if v.get("reason") else ""
     return f"""
-<section class="verdict" style="--c:{colour};--t:{tint}">
-  <div class="top"><span class="lbl">Account risk</span><span class="level">{name}</span>
-    <span class="review">{pill}</span></div>
+<section class="answer" style="--c:{colour}">
+  <div class="top"><span class="level">{name}</span><span class="pill">{pill}</span>{pattern}</div>
   <div class="headline">{e(v["summary"])}</div>
-  <div class="found">{found}</div>{note}
-</section>"""
-
-
-def _summary(v: dict) -> str:
-    colour = RISK.get(v["risk"], RISK["unsure"])[0]
-    points = "".join(f"<li>{e(p)}</li>" for p in v.get("evidence") or []) or "<li class='muted'>None given.</li>"
-    title = {
-        "high risk": "Why it is not a traveller or a VPN",
-        "low risk": "Why it is not someone else",
-        "unsure": "What is missing to decide",
-    }.get(v["risk"], "Why")
-    return f"""<h2>AI insight</h2>
-<section class="summary" style="--c:{colour}">
-  <div class="col"><div class="panel"><h3>Evidence</h3><ul class="points">{points}</ul></div></div>
-  <div class="col"><div class="panel reason"><h3>{title}</h3>{e(v["why_not_the_other"])}</div>
-    <div class="panel check"><h3>Suggested check</h3>{e(v["suggested_check"])}</div></div>
+  {f"<ul>{evidence}</ul>" if evidence else ""}
+  {reason}{note}
+  <div class="meta2">Selected because: {e(selected)} &middot; The risk, pattern and text above are the AI's
+    assessment ({e(model)}); everything below is worked out by code from the log and published IP lists.</div>
 </section>"""
 
 
 def _tiles(f: UserFacts) -> str:
-    fast = f.fastest
-    if fast is None:
-        fast_num, fast_sub = "-", "no change of country"
+    gap = f.shortest_gap
+    if gap is None:
+        gap_num, gap_sub = "-", "one country only"
     else:
-        fast_num = f"{fast['gap_min']} min"
-        fast_sub = (
-            f"{country_name(fast['from'])} to {country_name(fast['to'])}, {n(fast['km'])} km; "
-            f"travel needs {fast['need_min']} min"
-        )
-    countries = f.country_events
+        gap_num, gap_sub = f"{gap['gap_min']} min", f"{country_name(gap['from'])} to {country_name(gap['to'])}"
     tiles = [
         ("#3d4148", n(f.events), "Events", "in the window"),
-        ("#0b57d0", n(f.ip_count), "IP addresses", f"most new in one hour: {f.max_new_ips_in_hour}"),
-        (AMBER, n(len(countries)), "Countries", ", ".join(country_name(c) for c in f.countries[:3])),
-        (
-            "#b3261e" if fast and fast["too_fast"] else "#1c7a4d",
-            fast_num,
-            "Tightest change of country",
-            fast_sub,
-        ),
+        ("#0b57d0", n(f.ip_count), "IP addresses", ""),
+        ("#c9a227", n(len(f.countries)), "Countries", ", ".join(country_name(c) for c in f.countries[:3])),
+        ("#6d4c9f", gap_num, "Shortest time between countries", gap_sub),
     ]
     return (
         "<section class='tiles'>"
@@ -123,6 +93,31 @@ def _tiles(f: UserFacts) -> str:
         )
         + "</section>"
     )
+
+
+def _flags(f: UserFacts, brief_rows: int) -> str:
+    flags = f.flags()
+    shared = [ip for ip in f.ips if ip["shared_brief"]]
+    items = [
+        ("Tor exit IPs", flags["tor"], "IPs on the Tor Project's published exit list"),
+        ("Published cloud IPs", flags["cloud"], "IPs in AWS or Google Cloud's published ranges"),
+        (
+            "IPs used briefly by many accounts",
+            flags["shared_brief"],
+            "; ".join(
+                f"{ip['ip']}: {n(int(ip['other_users']) + 1)} accounts, {n(int(ip['other_brief_users']))} others with "
+                f"{brief_rows} events or fewer, {hhmm(ip['brief_first'])} to {hhmm(ip['brief_last'])}"
+                for ip in shared
+            )
+            or "many accounts each touching one IP for a few events",
+        ),
+    ]
+    rows = "".join(
+        f"<li><span class='{'yes' if v else 'no'}'>{e(label)}: {v}</span> <span class='muted'>&middot; {e(note)}"
+        "</span></li>"
+        for label, v, note in items
+    )
+    return f"<h2>Flags found</h2><div class='panel'><ul class='flags'>{rows}</ul></div>"
 
 
 def _timeline(f: UserFacts, start: datetime, end: datetime) -> str:
@@ -137,7 +132,7 @@ def _timeline(f: UserFacts, start: datetime, end: datetime) -> str:
             segs.append(
                 f"<span class='seg' title='{e(hhmm(s['start_t']))} to {e(hhmm(s['end_t']))}, "
                 f"{s['events']} events' style='left:{left:.2f}%;width:{width:.2f}%;"
-                f"background:{colours[code]}'></span>"
+                f"background:{colours.get(code, '#3d4148')}'></span>"
             )
         rows.append(
             f"<div class='trow'><span><b>{e(country_name(code))}</b></span>"
@@ -152,82 +147,68 @@ def _timeline(f: UserFacts, start: datetime, end: datetime) -> str:
     return f"<h2>Where the account was used</h2><div class='timeline'>{''.join(rows)}{axis}</div>"
 
 
-def _ip_table(f: UserFacts, home: str) -> str:
+def _ip_table(f: UserFacts, home: str, brief_rows: int) -> str:
     head = (
-        "<tr><th class='l'>IP address</th><th class='l'>Country / city</th><th class='l'>Owner</th>"
-        "<th class='l'>Tags</th><th>First</th><th>Last</th><th>Events</th><th>Other customers</th>"
-        "<th>Of them briefly</th></tr>"
+        "<tr><th class='l'>IP address</th><th class='l'>Country</th><th class='l'>Network owner</th>"
+        "<th class='l'>Flags</th><th>Used</th><th>Events</th><th>Other accounts</th></tr>"
     )
     body = []
     for ip in f.ips:
-        tags = []
-        if ip["cloud"]:
-            tags.append(f"<span class='tag cloud'>{e(ip['cloud'])}</span>")
-        elif cards.is_hosting(ip):
-            tags.append("<span class='tag shared'>hosting / VPN company</span>")
-        if ip["tor"]:
-            tags.append("<span class='tag tor'>Tor exit</span>")
-        if (ip["country"] or "??") != home:
-            tags.append("<span class='tag foreign'>outside Malaysia</span>")
-        unusual = bool(tags)
-        place = country_name(ip["country"]) + (f" / {ip['city']}" if ip["city"] else "")
-        owner = (ip["owner"] or "unknown") + (f" (AS{ip['asn']})" if ip["asn"] else "")
+        tags = [f"<span class='tag flag'>{e(t)}</span>" for t in ip_flags(ip)]
+        foreign = (ip["country"] or "??") != home
+        others = n(int(ip["other_users"]))
+        if int(ip["other_brief_users"]):
+            others += f" <span class='muted'>({n(int(ip['other_brief_users']))} brief)</span>"
         body.append(
-            f"<tr{' class=hit' if unusual else ''}><td class='l mono'>{e(ip['ip'])}</td><td class='l'>{e(place)}</td>"
-            f"<td class='l wrap'>{e(owner)}</td><td class='l'>{''.join(tags) or '<span class=muted>-</span>'}</td>"
-            f"<td>{hhmm(ip['first_t'])}</td><td>{hhmm(ip['last_t'])}</td><td>{n(int(ip['events']))}</td>"
-            f"<td>{n(int(ip['other_users']))}</td><td>{n(int(ip['other_brief_users']))}</td></tr>"
+            f"<tr{' class=hit' if tags or foreign else ''}><td class='l ip mono'>{e(ip['ip'])}</td>"
+            f"<td class='l'>{e(country_name(ip['country']))}</td><td class='l'>{e(owner_text(ip))}</td>"
+            f"<td class='l'>{''.join(tags) or '<span class=muted>-</span>'}</td>"
+            f"<td>{hhmm(ip['first_t'])}&ndash;{hhmm(ip['last_t'])}</td><td>{n(int(ip['events']))}</td>"
+            f"<td>{others}</td></tr>"
         )
     style = "--h:#7a5500;--ht:#fdf6e3;--hb:#c9a227"
     return (
-        f"<h2>IP addresses ({len(f.ips)})</h2><div class='tbl'><table style='{style}'><thead>{head}</thead>"
-        f"<tbody>{''.join(body)}</tbody></table></div>"
+        f"<h2>IP addresses ({len(f.ips)})</h2><div class='tbl'><table class='ipt' style='{style}'><thead>{head}"
+        f"</thead><tbody>{''.join(body)}</tbody></table></div>"
+        f"<p class='muted'>Highlighted: outside {e(country_name(home))} or flagged. Brief: {brief_rows} events or "
+        "fewer on that IP.</p>"
     )
 
 
 def _stretch_table(f: UserFacts) -> str:
     head = (
         "<tr><th class='l'>Country</th><th>From</th><th>To</th><th>Events</th><th>IPs</th>"
-        "<th class='l'>Then</th><th>Minutes later</th><th>Km</th><th>Travel needs (min)</th></tr>"
+        "<th class='l'>Then</th><th>Minutes later</th></tr>"
     )
     body = []
     for s in f.stretches[:60]:
         gap = int(round(s["gap_min"])) if s["gap_min"] is not None else None
-        need = cards.travel_minutes(s["km"]) if s["km"] is not None else None
-        fast = bool(s["next_country"]) and need is not None and gap is not None and gap < need
         body.append(
-            f"<tr{' class=hit' if fast else ''}><td class='l'>{e(country_name(s['country']))}</td>"
+            f"<tr><td class='l'>{e(country_name(s['country']))}</td>"
             f"<td>{hhmm(s['start_t'])}</td><td>{hhmm(s['end_t'])}</td><td>{n(int(s['events']))}</td><td>{s['ips']}</td>"
             f"<td class='l'>{e(country_name(s['next_country'])) if s['next_country'] else '-'}</td>"
-            f"<td>{'-' if gap is None else gap}</td><td>{'-' if s['km'] is None else n(int(s['km']))}</td>"
-            f"<td>{'-' if need is None or not s['next_country'] else n(need)}{' &middot; too fast' if fast else ''}</td></tr>"
+            f"<td>{'-' if gap is None else n(gap)}</td></tr>"
         )
     more = (
         f"<p class='muted'>Showing the first 60 of {len(f.stretches)} stretches.</p>" if len(f.stretches) > 60 else ""
     )
     style = "--h:#3d4148;--ht:#f0f1f2;--hb:#c3c7cc"
     return (
-        f"<h2>Country timeline ({f.changes} changes)</h2><div class='tbl'><table style='{style}'><thead>{head}</thead>"
-        f"<tbody>{''.join(body)}</tbody></table></div>{more}"
+        f"<h2>Country timeline ({f.changes} {'change' if f.changes == 1 else 'changes'})</h2><div class='tbl'>"
+        f"<table style='{style}'><thead>{head}</thead><tbody>{''.join(body)}</tbody></table></div>{more}"
     )
 
 
 def render_user_report(
     f: UserFacts,
     v: dict,
-    card: str,
     window: tuple[datetime, datetime],
-    window_name: str,
     home: str,
-    model: str,
-    prompt_version: str,
     ip_db: dict,
     brief_rows: int = 3,
-    shared_min: int = 20,
 ) -> str:
     start, end = window
     generated = datetime.now()
-    checks = "".join(f"<li>{e(line.removeprefix('- '))}</li>" for line in cards.checks(f, home, brief_rows, shared_min))
     return f"""<!doctype html>
 <html>
 <head>
@@ -238,18 +219,17 @@ def render_user_report(
 </head>
 <body>
 <header>
-  <h1>{TITLE} &middot; Customer review</h1>
-  <div class="meta"><span>User ID: <b>{e(f.user_id)}</b></span>
-    <span>Window: <b>{start:%d %b %Y %H:%M} to {end:%d %b %Y %H:%M}</b></span>
+  <h1>{TITLE} &middot; Account review</h1>
+  <div class="meta"><span>Account: <b>{e(f.user_id)}</b></span>
+    <span>Window (log time): <b>{start:%d %b %Y %H:%M} to {end:%d %b %Y %H:%M}</b></span>
     <span>Generated: <b>{generated:%d %b %Y, %H:%M}</b></span>
     <span>IP data: <a href="https://db-ip.com">DB-IP</a> {e(ip_db.get("dbip_month", ""))}</span></div>
 </header>
-{_verdict(v, f)}
-{_summary(v)}
+{_answer(v, f, home, v.get("model", ""))}
 {_tiles(f)}
+{_flags(f, brief_rows)}
 {_timeline(f, start, end)}
-<h2>Checks by code</h2><div class="panel"><ul class="facts">{checks}</ul></div>
-{_ip_table(f, home)}
+{_ip_table(f, home, brief_rows)}
 {_stretch_table(f)}
 </body>
 </html>"""
